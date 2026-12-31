@@ -28,6 +28,7 @@
     "payment.add": ["owner", "manager", "counter", "accountant"],
     "event.add": ["owner", "manager", "counter", "warehouse"],
     "user.upsert": ["owner", "manager"],
+    "review.resolve": ["owner", "manager"],
     "user.set_pin": ["owner", "manager", "counter", "warehouse", "accountant"]
   },
   "tabs": {

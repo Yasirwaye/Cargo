@@ -12,18 +12,20 @@ from sync.cycle import CycleResult, describe
 from sync.engine import RULES
 from ui.lock_notice import LockNotice
 from ui.styles.theme_engine import Palette, show_error, show_info
+from ui.tabs.balances_tab import BalancesTab
+from ui.tabs.customers_tab import CustomersTab
 from ui.tabs.management_tab import ManagementTab
+from ui.tabs.new_shipment_tab import NewShipmentTab
 from ui.tabs.placeholder import PlaceholderTab
+from ui.tabs.review_tab import ReviewTab
+from ui.tabs.shipments_tab import ShipmentsTab
 from ui.widgets import button, colour, label
 
 TABS = {
-    "new_shipment": ("New Shipment", "Phase 2", "Register a shipment: customer, recipient, packages, charges and payment."),
-    "shipments": ("Shipments", "Phase 2 and 4", "Every shipment by status, with packing, labels, carrier details and tracking."),
-    "balances": ("Balances", "Phase 2", "Who still owes money, per currency, and payment reversals."),
+    "new_shipment": ("New Shipment", NewShipmentTab), "shipments": ("Shipments", ShipmentsTab), "balances": ("Balances", BalancesTab),
+    "customers": ("Customers", CustomersTab), "review": ("Review", ReviewTab),
     "dispatch": ("Dispatch", "Phase 4", "Carrier manifests and handover."),
-    "customers": ("Customers", "Phase 2", "The customer list and their history."),
     "reports": ("Reports", "Phase 5", "Daily summary, shipments, revenue and cash by currency, balances, cash closing."),
-    "review": ("Review", "Phase 2", "Conflicts and flagged items that a manager decides."),
 }
 
 
@@ -68,6 +70,9 @@ class MainWindow(QMainWindow):
         self.lock.export_requested.connect(self.export_data)
         self.lock.hide()
         self.signed_out = False
+        self.pages = {}
+        self.read_only = False
+        self.tabs.currentChanged.connect(lambda _: self._refresh_current())
 
         self._clock = QTimer(self)
         self._clock.timeout.connect(self._tick)
@@ -83,14 +88,35 @@ class MainWindow(QMainWindow):
         self.sign_out_button.setVisible(bool(user))
         self.tabs.clear()
         self.management = None
+        self.pages = {}
         for tab_id in (RULES["tabs"].get(user["role"], []) if user else []):
             if tab_id == "management":
                 self.management = ManagementTab(self.ctx, self)
                 self.tabs.addTab(self.management, "Management")
+            elif len(TABS[tab_id]) == 2:
+                title, page = TABS[tab_id]
+                self.pages[tab_id] = page(self.ctx, self)
+                self.tabs.addTab(self.pages[tab_id], title)
             else:
                 title, phase, description = TABS[tab_id]
                 self.tabs.addTab(PlaceholderTab(title, phase, description), title)
         self._place_lock()
+
+    def _refresh_current(self) -> None:
+        page = self.tabs.currentWidget()
+        if page is not None and hasattr(page, "refresh"):
+            page.refresh()
+
+    def data_changed(self) -> None:
+        """Something was saved on this PC: refresh what is on screen and ask the background sync to send it soon."""
+        self._refresh_current()
+        self.sync_requested.emit()
+
+    def open_shipment(self, shipment_id: str) -> None:
+        page = self.pages.get("shipments")
+        if page:
+            self.tabs.setCurrentWidget(page)
+            page.open_shipment(shipment_id)
 
     def sign_out(self) -> None:
         self.signed_out = True
@@ -110,8 +136,7 @@ class MainWindow(QMainWindow):
         colour(self.sync_text, name)
         self.refresh_licence()
         self.lock.show_checked(self.ctx.licence.current().name in ("LOCKED", "INVALID", "NO_LICENCE", "WRONG_DATE"), result.online)
-        if self.management:
-            self.management.refresh()
+        self._refresh_current()
 
     def refresh_licence(self) -> None:
         state = self.ctx.licence.current() if self.ctx.licence else None

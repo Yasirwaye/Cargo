@@ -91,6 +91,26 @@ jobs:
       - name: Report 1f
         if: always()
         run: python tools/ci_report.py p1f.txt "Windows Phase 1 simulation"
+      - name: Phase 2 business logic tests
+        id: p2a
+        continue-on-error: true
+        timeout-minutes: 10
+        run: |
+          set -o pipefail
+          python -m unittest tests.test_domain -v 2>&1 | tee p2a.txt
+      - name: Report 2a
+        if: always()
+        run: python tools/ci_report.py p2a.txt "Windows Phase 2 business logic tests"
+      - name: Phase 2 page tests
+        id: p2b
+        continue-on-error: true
+        timeout-minutes: 10
+        run: |
+          set -o pipefail
+          python -m unittest tests.test_phase2_screens -v 2>&1 | tee p2b.txt
+      - name: Report 2b
+        if: always()
+        run: python tools/ci_report.py p2b.txt "Windows Phase 2 page tests"
       - name: Phase 0 tests
         id: phase0
         continue-on-error: true
@@ -141,7 +161,7 @@ jobs:
           [ -f /c/Users/Public/prints/result.txt ] || echo "(the step did not run)" > /c/Users/Public/prints/result.txt
           python tools/ci_notice.py "Windows print path" /c/Users/Public/prints/result.txt
       - name: Fail if any suite failed
-        if: steps.p1a.outcome == 'failure' || steps.p1b.outcome == 'failure' || steps.p1c.outcome == 'failure' || steps.p1d.outcome == 'failure' || steps.p1e.outcome == 'failure' || steps.p1f.outcome == 'failure' || steps.phase0.outcome == 'failure'
+        if: steps.p1a.outcome == 'failure' || steps.p1b.outcome == 'failure' || steps.p1c.outcome == 'failure' || steps.p1d.outcome == 'failure' || steps.p1e.outcome == 'failure' || steps.p1f.outcome == 'failure' || steps.p2a.outcome == 'failure' || steps.p2b.outcome == 'failure' || steps.phase0.outcome == 'failure'
         run: exit 1
   linux:
     runs-on: ubuntu-latest
@@ -218,6 +238,26 @@ jobs:
       - name: Report 1f
         if: always()
         run: python tools/ci_report.py p1f.txt "Linux Phase 1 simulation"
+      - name: Phase 2 business logic tests
+        id: p2a
+        continue-on-error: true
+        timeout-minutes: 10
+        run: |
+          set -o pipefail
+          python -m unittest tests.test_domain -v 2>&1 | tee p2a.txt
+      - name: Report 2a
+        if: always()
+        run: python tools/ci_report.py p2a.txt "Linux Phase 2 business logic tests"
+      - name: Phase 2 page tests
+        id: p2b
+        continue-on-error: true
+        timeout-minutes: 10
+        run: |
+          set -o pipefail
+          python -m unittest tests.test_phase2_screens -v 2>&1 | tee p2b.txt
+      - name: Report 2b
+        if: always()
+        run: python tools/ci_report.py p2b.txt "Linux Phase 2 page tests"
       - name: Phase 0 tests
         id: phase0
         continue-on-error: true
@@ -229,5 +269,5 @@ jobs:
         if: always()
         run: python tools/ci_report.py phase0.txt "Linux Phase 0 tests"
       - name: Fail if any suite failed
-        if: steps.p1a.outcome == 'failure' || steps.p1b.outcome == 'failure' || steps.p1c.outcome == 'failure' || steps.p1d.outcome == 'failure' || steps.p1e.outcome == 'failure' || steps.p1f.outcome == 'failure' || steps.phase0.outcome == 'failure'
+        if: steps.p1a.outcome == 'failure' || steps.p1b.outcome == 'failure' || steps.p1c.outcome == 'failure' || steps.p1d.outcome == 'failure' || steps.p1e.outcome == 'failure' || steps.p1f.outcome == 'failure' || steps.p2a.outcome == 'failure' || steps.p2b.outcome == 'failure' || steps.phase0.outcome == 'failure'
         run: exit 1

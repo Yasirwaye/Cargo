@@ -140,7 +140,8 @@ class SyncEngine:
 
     # ---- one cycle --------------------------------------------------------------------------------------------
     def sync(self, year: int, **options) -> SyncReport:
-        self.ensure_numbers(year)
+        for scope in ("shipment", "receipt"):
+            self.ensure_numbers(year, scope=scope)
         report = self.push(options.get("push_headers"))
         self.reconcile()
         report.pulled = self.pull(options.get("interrupt_after"))

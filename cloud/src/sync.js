@@ -62,13 +62,18 @@ async function loadContext(env, dev, list) {
   const mutationIds = ids((m) => m.mutation_id);
   const userIds = ids((m) => [m.user_id, m.op === "user.upsert" || m.op === "user.set_pin" ? m.id : null]);
   const customerIds = ids((m) => (m.op === "customer.upsert" ? m.id : null));
-  const shipmentIds = ids((m) => (m.op === "shipment.update" ? m.id : ["package.upsert", "charge.add", "payment.add", "event.add"].includes(m.op) ? m.data?.shipment_id : null));
+  const shipmentIds = ids((m) => (m.op === "shipment.update" ? m.id : ["package.upsert", "charge.add", "payment.add", "event.add", "review.resolve"].includes(m.op) ? m.data?.shipment_id : null));
   const refs = ids((m) => (m.op === "shipment.create" ? m.data?.ref : null));
   const packageIds = ids((m) => (m.op === "package.upsert" ? m.id : null));
   const reversedIds = ids((m) => (m.op === "payment.add" ? m.data?.reverses_payment_id : null));
   const none = env.DB.prepare("SELECT 1 WHERE 0");
   const t = dev.tenant_id;
-  const [seen, users, customers, shipments, packages, blocks, recentPayments, reversed] = await env.DB.batch([
+  const reviewIds = ids((m) => (m.op === "review.resolve" ? m.id : null));
+  const ENTITY_TABLES = ["shipments", "shipment_packages", "customers", "shipment_events", "payments"];
+  const entityAsks = list.filter((m) => m.op === "review.resolve" && ENTITY_TABLES.includes(m.data?.entity_table) && m.data?.entity_id)
+    .map((m) => [m.data.entity_table, m.data.entity_id]);
+  const entityQueries = entityAsks.map(([table, id]) => env.DB.prepare(`SELECT * FROM ${table} WHERE id = ? AND tenant_id = ?`).bind(id, t));
+  const [seen, users, customers, shipments, packages, blocks, recentPayments, reversed, reviews, ...entityRows] = await env.DB.batch([
     mutationIds.length ? env.DB.prepare(`SELECT mutation_id, result FROM mutations WHERE mutation_id IN (${placeholders(mutationIds.length)})`).bind(...mutationIds) : none,
     userIds.length ? env.DB.prepare(`SELECT * FROM users WHERE tenant_id = ? AND id IN (${placeholders(userIds.length)})`).bind(t, ...userIds) : none,
     customerIds.length ? env.DB.prepare(`SELECT * FROM customers WHERE tenant_id = ? AND id IN (${placeholders(customerIds.length)})`).bind(t, ...customerIds) : none,
@@ -82,6 +87,8 @@ async function loadContext(env, dev, list) {
       .bind(t, ...shipmentIds, new Date(Date.now() - rules.duplicate_payment_minutes * 60000).toISOString()) : none,
     reversedIds.length ? env.DB.prepare(`SELECT p.id, p.shipment_id, p.amount_minor, p.currency, p.entry_type, (SELECT count(*) FROM payments r WHERE r.reverses_payment_id = p.id) AS reversals FROM payments p WHERE p.tenant_id = ? AND p.id IN (${placeholders(reversedIds.length)})`)
       .bind(t, ...reversedIds) : none,
+    reviewIds.length ? env.DB.prepare(`SELECT * FROM review_items WHERE tenant_id = ? AND id IN (${placeholders(reviewIds.length)})`).bind(t, ...reviewIds) : none,
+    ...entityQueries,
   ]);
   const packagesByNo = new Set(packages.results.map((p) => `${p.shipment_id}#${p.package_no}`));
   return {
@@ -95,6 +102,8 @@ async function loadContext(env, dev, list) {
     blocks: blocks.results,
     payments: recentPayments.results,
     reversible: new Map(reversed.results.map((r) => [r.id, r])),
+    reviews: new Map(reviews.results.map((r) => [r.id, r])),
+    entities: new Map(entityAsks.map(([table, id], i) => [`${table}:${id}`, entityRows[i].results[0]]).filter(([, row]) => row)),
   };
 }
 
@@ -245,6 +254,30 @@ const planners = {
     }
     statements.push(...review(env, dev, m, "flagged_event", "shipment_events", row.id, "type", ship.derived_status, ship.derived_status, type));
     return done(statements, { status: "flagged", detail: `${ship.derived_status} to ${type} is not an allowed step` });
+  },
+
+  "review.resolve"(env, dev, m, ctx, actor) {
+    const item = ctx.reviews.get(m.id);
+    if (!item) return reject("Unknown review item.");
+    if (item.status !== "open") return reject("This item was already decided.");
+    const decision = m.data?.decision;
+    if (!["accept", "reject"].includes(decision)) return reject("Choose accept or keep.");
+    const statements = [];
+    if (decision === "accept" && item.kind === "field_conflict") {         // the manager says: the held value is the right one
+      const entity = ctx.entities.get(`${item.entity_table}:${item.entity_id}`);
+      const classes = rules.field_classes[item.entity_table];
+      if (!entity || !classes || !classes.B.includes(item.field)) return reject("This item does not match its record.");
+      const numeric = ["weight_g", "length_mm", "width_mm", "height_mm", "declared_value_minor"].includes(item.field);
+      statements.push(...guardedUpdate(env, dev, item.entity_table, entity, { [item.field]: numeric ? Number(item.incoming_value) : item.incoming_value }));
+    } else if (decision === "accept" && item.kind === "flagged_event") {   // the manager says: this step really happened
+      const event = ctx.entities.get(`shipment_events:${item.entity_id}`);
+      const ship = event && ctx.shipments.get(event.shipment_id);
+      if (!event || !ship) return reject("This item does not match its record.");
+      statements.push(...guardedUpdate(env, dev, "shipments", ship, { derived_status: event.type }));
+      statements.push(env.DB.prepare("UPDATE shipment_events SET validation_state = 'accepted' WHERE id = ?1").bind(event.id), log(env, dev, "shipment_events", event.id, "upsert", { ...event, validation_state: "accepted" }));
+    }
+    statements.push(...guardedUpdate(env, dev, "review_items", item, { status: decision === "accept" ? "accepted" : "rejected", resolution_note: String(m.data.note ?? ""), resolved_by: actor.id, resolved_at: nowIso() }));
+    return done(statements);
   },
 
   "user.set_pin"(env, dev, m, ctx, actor) {
