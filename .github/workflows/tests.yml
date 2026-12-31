@@ -7,6 +7,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
 env:
   QT_QPA_PLATFORM: offscreen
   PYTHONUTF8: "1"
@@ -28,18 +31,40 @@ jobs:
           node-version: 22
       - run: npm ci
       - run: python -m pip install -r requirements-dev.txt
-      - name: Phase 1 tests
-        id: phase1
+      - name: Phase 1 database and schema tests
+        id: p1a
         continue-on-error: true
+        timeout-minutes: 8
         run: |
           set -o pipefail
-          python -m unittest discover -s tests -t . -v 2>&1 | tee phase1.txt
-      - name: Report Phase 1
+          python -m unittest tests.test_database tests.test_schema_parity -v 2>&1 | tee p1a.txt
+      - name: Report 1a
         if: always()
-        run: python tools/ci_report.py phase1.txt "Windows Phase 1 tests"
+        run: python tools/ci_report.py p1a.txt "Windows Phase 1 database tests"
+      - name: Phase 1 identity tests
+        id: p1b
+        continue-on-error: true
+        timeout-minutes: 8
+        run: |
+          set -o pipefail
+          python -m unittest tests.test_cloud_auth -v 2>&1 | tee p1b.txt
+      - name: Report 1b
+        if: always()
+        run: python tools/ci_report.py p1b.txt "Windows Phase 1 identity tests"
+      - name: Phase 1 sync tests
+        id: p1c
+        continue-on-error: true
+        timeout-minutes: 12
+        run: |
+          set -o pipefail
+          python -m unittest tests.test_sync_engine -v 2>&1 | tee p1c.txt
+      - name: Report 1c
+        if: always()
+        run: python tools/ci_report.py p1c.txt "Windows Phase 1 sync tests"
       - name: Phase 0 tests
         id: phase0
         continue-on-error: true
+        timeout-minutes: 12
         run: |
           set -o pipefail
           python -m unittest discover -s phase0 -t . -p "test_*.py" -v 2>&1 | tee phase0.txt
@@ -76,7 +101,7 @@ jobs:
           [ -f /c/Users/Public/dpapi_results.txt ] || echo "(the step did not run)" > /c/Users/Public/dpapi_results.txt
           python tools/ci_notice.py "Windows key protection per user" /c/Users/Public/dpapi_results.txt
       - name: Fail if any suite failed
-        if: steps.phase1.outcome == 'failure' || steps.phase0.outcome == 'failure'
+        if: steps.p1a.outcome == 'failure' || steps.p1b.outcome == 'failure' || steps.p1c.outcome == 'failure' || steps.phase0.outcome == 'failure'
         run: exit 1
   linux:
     runs-on: ubuntu-latest
@@ -93,18 +118,40 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3
       - run: npm ci
       - run: python -m pip install -r requirements-dev.txt
-      - name: Phase 1 tests
-        id: phase1
+      - name: Phase 1 database and schema tests
+        id: p1a
         continue-on-error: true
+        timeout-minutes: 8
         run: |
           set -o pipefail
-          python -m unittest discover -s tests -t . -v 2>&1 | tee phase1.txt
-      - name: Report Phase 1
+          python -m unittest tests.test_database tests.test_schema_parity -v 2>&1 | tee p1a.txt
+      - name: Report 1a
         if: always()
-        run: python tools/ci_report.py phase1.txt "Linux Phase 1 tests"
+        run: python tools/ci_report.py p1a.txt "Linux Phase 1 database tests"
+      - name: Phase 1 identity tests
+        id: p1b
+        continue-on-error: true
+        timeout-minutes: 8
+        run: |
+          set -o pipefail
+          python -m unittest tests.test_cloud_auth -v 2>&1 | tee p1b.txt
+      - name: Report 1b
+        if: always()
+        run: python tools/ci_report.py p1b.txt "Linux Phase 1 identity tests"
+      - name: Phase 1 sync tests
+        id: p1c
+        continue-on-error: true
+        timeout-minutes: 12
+        run: |
+          set -o pipefail
+          python -m unittest tests.test_sync_engine -v 2>&1 | tee p1c.txt
+      - name: Report 1c
+        if: always()
+        run: python tools/ci_report.py p1c.txt "Linux Phase 1 sync tests"
       - name: Phase 0 tests
         id: phase0
         continue-on-error: true
+        timeout-minutes: 12
         run: |
           set -o pipefail
           python -m unittest discover -s phase0 -t . -p "test_*.py" -v 2>&1 | tee phase0.txt
@@ -112,5 +159,5 @@ jobs:
         if: always()
         run: python tools/ci_report.py phase0.txt "Linux Phase 0 tests"
       - name: Fail if any suite failed
-        if: steps.phase1.outcome == 'failure' || steps.phase0.outcome == 'failure'
+        if: steps.p1a.outcome == 'failure' || steps.p1b.outcome == 'failure' || steps.p1c.outcome == 'failure' || steps.phase0.outcome == 'failure'
         run: exit 1

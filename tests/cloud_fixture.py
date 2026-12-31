@@ -28,7 +28,7 @@ SIGNING_PRIVATE_B64 = base64.b64encode(SIGNING_KEY.private_bytes(serialization.E
 NPX = shutil.which("npx") or "npx"   # on Windows this is npx.cmd
 
 
-def wrangler(*args, timeout=120):
+def wrangler(*args, timeout=90):
     return subprocess.run([NPX, "wrangler", *args], cwd=CLOUD, capture_output=True, text=True, timeout=timeout, env={**os.environ, "WRANGLER_HIDE_BANNER": "true"})
 
 
@@ -58,6 +58,11 @@ class Cloud:
     def start(self):
         self.state = WORK / f"cloud_state-{os.getpid()}-{time.time_ns()}"   # always a new folder: Windows keeps files open after a stop
         self.state.mkdir(parents=True)
+        try:
+            urllib.request.urlopen(URL + "/health", timeout=1)
+            raise RuntimeError(f"Port {PORT} is already answering: an earlier Worker was not stopped.")
+        except OSError:
+            pass
         out = wrangler("d1", "execute", "DB", "--local", "--persist-to", str(self.state), "--file", str(CLOUD / "migrations" / "0001_init.sql"))
         if out.returncode:
             raise RuntimeError(f"could not create the local cloud database: {out.stdout[-600:]} {out.stderr[-600:]}")
@@ -75,11 +80,16 @@ class Cloud:
 
     def stop(self):
         if self.process:
-            self.process.terminate()
+            if sys.platform == "win32":      # npx.cmd starts node, which starts workerd: stop the whole tree
+                subprocess.run(["taskkill", "/F", "/T", "/PID", str(self.process.pid)], capture_output=True)
+            else:
+                self.process.terminate()
             try:
                 self.process.wait(timeout=10)
             except subprocess.TimeoutExpired:
                 self.process.kill()
+        if getattr(self, "log", None):
+            self.log.close()
         kill_strays()
 
     def execute(self, sql: str) -> None:

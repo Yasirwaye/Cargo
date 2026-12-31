@@ -19,6 +19,8 @@ def main() -> int:
     metrics = [line.strip() for line in text.splitlines() if line.strip().startswith("[metric]")]
     if metrics:
         print(f"::notice title={label} measurements::{esc(chr(10).join(metrics)[:12000])}")
+    if not summary:   # the step was cut off (a hang): show the last test names that were reached
+        print(f"::error title={label} did not finish::{esc(chr(10).join(text.splitlines()[-40:]))}")
     marker = text.find("\n======")
     if marker != -1:
         print(f"::error title={label} failures::{esc(text[marker:][:45000])}")

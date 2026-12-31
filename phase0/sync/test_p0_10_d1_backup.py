@@ -51,7 +51,7 @@ class D1BackupTests(unittest.TestCase):
         out = run("d1", "execute", "DB", "--local", "--persist-to", str(second.state), "--file", str(dump))
         self.assertEqual(out.returncode, 0, out.stdout[-600:] + out.stderr[-600:])
         second.process = None
-        import subprocess, time, urllib.request
+        import subprocess, urllib.request
         from phase0.sync.worker_fixture import PORT
         second.log = open(second.state / "worker.log", "w")
         second.process = subprocess.Popen([NPX, "wrangler", "dev", "--local", "--ip", "127.0.0.1", "--port", str(PORT), "--persist-to", str(second.state)],

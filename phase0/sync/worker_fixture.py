@@ -57,11 +57,16 @@ class LocalWorker:
 
     def stop(self):
         if self.process:
-            self.process.terminate()
+            if sys.platform == "win32":      # npx.cmd starts node, which starts workerd: stop the whole tree
+                subprocess.run(["taskkill", "/F", "/T", "/PID", str(self.process.pid)], capture_output=True)
+            else:
+                self.process.terminate()
             try:
                 self.process.wait(timeout=10)
             except subprocess.TimeoutExpired:
                 self.process.kill()
+        if getattr(self, "log", None):
+            self.log.close()
         kill_strays()   # wrangler starts child processes; make sure the port is free
 
     def query(self, sql: str) -> list:
