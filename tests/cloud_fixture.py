@@ -116,6 +116,7 @@ class Cloud:
             raise RuntimeError(f"SQL failed: {out.stdout[-600:]} {out.stderr[-600:]}\n{sql[:300]}")
 
     def query(self, sql: str) -> list:
+        sql = " ".join(sql.split())      # Windows' npx.cmd cuts a command at the first line break
         out = wrangler("d1", "execute", "DB", "--local", "--persist-to", str(self.state), "--json", "--command", sql)
         if out.returncode:
             raise RuntimeError(f"query failed: {out.stdout[-600:]} {out.stderr[-600:]}")

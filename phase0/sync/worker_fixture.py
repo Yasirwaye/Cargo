@@ -86,6 +86,7 @@ class LocalWorker:
         wait_for_port_to_be_free()
 
     def query(self, sql: str) -> list:
+        sql = " ".join(sql.split())      # Windows' npx.cmd cuts a command at the first line break
         out = run("d1", "execute", "DB", "--local", "--persist-to", str(self.state), "--json", "--command", sql)
         import json
         return json.loads(out.stdout)[0]["results"]
