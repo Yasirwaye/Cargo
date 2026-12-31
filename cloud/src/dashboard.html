@@ -59,7 +59,7 @@ async function load(){data=await api("GET","overview");
  for(const p of ["b","u","c","v"])fill($(p+"-tenant"),data.tenants,t=>t.id,t=>t.name);
  for(const p of ["u","c","v"]){const sync=()=>fill($(p+"-branch"),data.branches.filter(b=>b.tenant_id===$(p+"-tenant").value),b=>b.id,b=>b.code+" "+b.name);$(p+"-tenant").onchange=sync;sync()}
  $("app").hidden=false;$("login").hidden=true}
-$("go").onclick=async()=>{token=$("token").value;sessionStorage.setItem("lbc_owner_token",token);try{await load()}catch(e){say(e.message);sessionStorage.removeItem("lbc_owner_token")}};
+$("go").onclick=async()=>{token=$("token").value.trim();sessionStorage.setItem("lbc_owner_token",token);try{await load()}catch(e){say(e.message);sessionStorage.removeItem("lbc_owner_token")}};
 $("t-add").onclick=()=>btn("","",()=>api("POST","tenants",{id:$("t-id").value,name:$("t-name").value,reference_prefix:$("t-prefix").value||"LBC"})).onclick();
 $("b-add").onclick=()=>btn("","",()=>api("POST","branches",{tenant_id:$("b-tenant").value,code:$("b-code").value,name:$("b-name").value})).onclick();
 $("u-add").onclick=()=>btn("","",()=>api("POST","users",{tenant_id:$("u-tenant").value,branch_id:$("u-branch").value,name:$("u-name").value,role:$("u-role").value})).onclick();

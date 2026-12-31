@@ -16,5 +16,5 @@ LOG_PATH = APP_DATA_DIR / "app.log"
 DAILY_BACKUPS_KEPT = 14
 HOURLY_BACKUPS_KEPT = 24
 
-SERVER_URL = os.environ.get("LBC_SERVER", "")  # set when the production server exists
+SERVER_URL = os.environ.get("LBC_SERVER", "https://labuuh-cargo-test.yasirwaye.workers.dev")  # the TEST server; the production build sets LBC_SERVER to its own address
 SYNC_EVERY_SECONDS = 60
