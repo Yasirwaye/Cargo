@@ -6,10 +6,18 @@ import sys
 import unittest
 from pathlib import Path
 
-from database.init_db import schema_sql
+from database.init_db import schema_sql, upgrade_files
 
 ROOT = Path(__file__).resolve().parents[1]
 RULES = json.loads((ROOT / "cloud" / "rules.json").read_text())
+
+
+def local_sql() -> str:
+    return schema_sql() + "\n" + "\n".join(text for _, text in sorted(upgrade_files().items()))
+
+
+def cloud_sql() -> str:
+    return "\n".join(f.read_text() for f in sorted((ROOT / "cloud" / "migrations").glob("[0-9][0-9][0-9][0-9]_*.sql")))
 
 
 def tables(sql: str) -> dict:
@@ -27,19 +35,19 @@ class ParityTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, "run: python tools/build_cloud_schema.py")
 
     def test_every_shared_table_has_identical_columns_locally_and_in_the_cloud(self):
-        local = tables(schema_sql())
-        cloud = tables((ROOT / "cloud" / "migrations" / "0001_init.sql").read_text())
-        for table in RULES["synced_tables"] + ["audit_log"]:
+        local = tables(local_sql())
+        cloud = tables(cloud_sql())
+        for table in RULES["synced_tables"] + ["audit_log"]:  # every synced table, in every migration
             self.assertIn(table, local)
             self.assertIn(table, cloud)
             self.assertEqual(local[table], cloud[table], table)
 
     def test_every_synced_table_can_be_scoped_by_company_and_branch(self):
         for table in RULES["synced_tables"]:
-            self.assertTrue({"id", "tenant_id", "branch_id"} <= {c[0] for c in tables(schema_sql())[table]}, table)
+            self.assertTrue({"id", "tenant_id", "branch_id"} <= {c[0] for c in tables(local_sql())[table]}, table)
 
     def test_the_field_classes_name_real_columns(self):
-        local = tables(schema_sql())
+        local = tables(local_sql())
         for table, classes in RULES["field_classes"].items():
             columns = {c[0] for c in local[table]}
             for field in classes["A"] + classes["B"]:

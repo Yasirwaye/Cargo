@@ -33,10 +33,10 @@ class Pc:
     """A stand-in for one PC: its own encrypted database, its own signing key, and the local-write pattern the app will use
     (save the row and queue the change in ONE transaction)."""
 
-    def __init__(self, cloud_url: str, tenant: str, branch_code: str = "NBO", user: str = None, folder: Path = None, clock=None, year: int = 2026):
+    def __init__(self, cloud_url: str, tenant: str, branch_code: str = "NBO", user: str = None, folder: Path = None, clock=None, year: int = 2026, machine_id: str = None):
         self.folder = Path(folder or tempfile.mkdtemp(prefix="pc_"))
         self.tenant, self.branch_code, self.user, self.year = tenant, branch_code, user, year
-        self.device_id = device_id()
+        self.device_id = machine_id or device_id()
         self.identity = Identity.load_or_create(self.folder, self.device_id)
         self.db = make_db(self.folder)
         self.url = cloud_url

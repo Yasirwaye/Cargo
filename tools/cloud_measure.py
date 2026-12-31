@@ -15,9 +15,15 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from tests.helpers import Pc  # noqa: E402
+from tests.helpers import Pc as _Pc  # noqa: E402
+import secrets as _secrets  # noqa: E402
+
+
+def Pc(*args, **kw):  # noqa: N802   real servers keep device ids, so every run uses fresh random ones
+    return _Pc(*args, machine_id=f"LBC-PC-{_secrets.token_hex(2).upper()}-{_secrets.token_hex(2).upper()}", **kw)
 
 BASE = sys.argv[1].rstrip("/")
+SMOKE = "--smoke" in sys.argv
 TOKEN = (Path.home() / ".labuuh_cargo_owner_token").read_text().strip()
 TENANT = f"measure-{int(time.time())}"
 CLOUD = ROOT / "cloud"
@@ -59,7 +65,7 @@ def read_tail(path):
 
 
 def purge():
-    tables = ["audit_log", "change_log", "shipment_events", "payments", "shipment_charges", "shipment_packages", "shipments", "customers", "review_items", "users", "enrolment_codes", "number_blocks"]
+    tables = ["audit_log", "change_log", "shipment_events", "payments", "shipment_charges", "shipment_packages", "shipments", "customers", "review_items", "users", "enrolment_codes", "number_blocks", "exchange_rates"]
     sql = [f"DELETE FROM licenses WHERE device_id IN (SELECT device_id FROM devices WHERE tenant_id = '{TENANT}');",
            f"DELETE FROM mutations WHERE device_id IN (SELECT device_id FROM devices WHERE tenant_id = '{TENANT}');"]
     sql += [f"DELETE FROM {t} WHERE tenant_id = '{TENANT}';" for t in tables]
@@ -71,7 +77,46 @@ def purge():
     print("purge:", "done" if out.returncode == 0 else out.stderr[-300:])
 
 
+def smoke():
+    """A functional check of the DEPLOYED server (rates, dollar payments, two PCs), in a throw-away company that is purged afterwards, even if it fails."""
+    try:
+        _smoke(Pc, admin)
+    finally:
+        purge()
+
+
+def _smoke(Pc, admin):
+    from database.queries import customers, payments, rates, shipments
+    admin("POST", "tenants", {"id": TENANT, "name": "smoke", "max_devices_per_branch": 10})
+    branch = admin("POST", "branches", {"tenant_id": TENANT, "code": "NBO", "name": "Nairobi"})["branch_id"]
+    ids = {r: admin("POST", "users", {"tenant_id": TENANT, "branch_id": branch, "name": r.title(), "role": r})["user_id"] for r in ("manager", "counter")}
+    valid = (date.today() + timedelta(days=5)).isoformat()
+    pcs = []
+    for _ in range(2):
+        pc = Pc(BASE, TENANT, year=2027)
+        pc.enroll(admin("POST", "enrolment-codes", {"tenant_id": TENANT, "branch_id": branch, "licence_expires_at": valid})["code"])
+        pc.sync()
+        pcs.append(pc)
+    a, b = pcs
+    rates.set_rate(a.db, ids["manager"], "129.5")
+    cid = customers.create_customer(a.db, ids["counter"], "Smoke Customer", "0700 000 000")
+    made = shipments.create_shipment(a.db, ids["counter"], cid, {"name": "R", "country": "Somalia"}, [{"weight_g": 2000}], [{"kind": "freight", "amount_minor": 150000}], "KES", year=2027)
+    payments.record_payment(a.db, ids["counter"], made["id"], 500, "USD", "cash", year=2027, usd_in_kes="129.5")
+    a.sync()
+    b.sync()
+    s = shipments.get_shipment(b.db, made["id"])
+    checks = {"the second PC received the shipment": s["ref"] == made["ref"], "the dollar payment was converted at the stored rate": s["totals"]["paid_minor"] == 64750,
+              "the shared rate reached the second PC": rates.current(b.db).get("rate") == "129.5", "balance is the same on both PCs": shipments.get_shipment(a.db, made["id"])["totals"] == s["totals"],
+              "both PCs hold identical data": a.digest() == b.digest(), "nothing refused": a.engine.pending() == 0 and b.engine.pending() == 0}
+    for name, ok in checks.items():
+        print(("PASS  " if ok else "FAIL  ") + name)
+    if not all(checks.values()):
+        raise SystemExit(1)
+
+
 def main():
+    if SMOKE:
+        return smoke()
     tail_file = Path("/tmp/measure_tail.jsonl")
     with open(tail_file, "w") as out:
         tail = subprocess.Popen(["npx", "wrangler", "tail", "labuuh-cargo-test", "--config", "wrangler.deploy.jsonc", "--format", "json"], cwd=CLOUD, stdout=out, stderr=subprocess.DEVNULL,

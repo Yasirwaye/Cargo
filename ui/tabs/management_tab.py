@@ -1,9 +1,12 @@
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtWidgets import QComboBox, QFileDialog, QWidget
+from PySide6.QtWidgets import QComboBox, QFileDialog, QLineEdit, QWidget
 
 import config
+from database.queries import rates
+from database.queries.permissions import NotAllowed
+from sync import problems
 from ui.styles.theme_engine import show_error, show_info
 from ui.widgets import button, colour, label, page_layout, panel, row
 
@@ -33,6 +36,24 @@ class ManagementTab(QWidget):
         inner.addLayout(row(button("Save unsent changes...", self.save_unsent, "secondary"), button("Load unsent changes...", self.load_unsent, "secondary"), 1))
         layout.addWidget(frame)
 
+        self.refused_frame, inner = panel("Changes that could not be saved")
+        self.refused_text = label("", "caption")
+        self.refused_text.setWordWrap(True)
+        inner.addWidget(self.refused_text)
+        inner.addLayout(row(button("I have read this: clear the list", self.clear_refused, "quiet"), 1))
+        layout.addWidget(self.refused_frame)
+
+        self.rate_frame, inner = panel("Exchange rate (USD to KES)")
+        self.rate_text = label("", "itemName")
+        self.rate_edit = QLineEdit()
+        self.rate_edit.setPlaceholderText("Today's rate, for example 129.5")
+        self.rate_message = label("", "hint")
+        inner.addWidget(self.rate_text)
+        inner.addLayout(row(self.rate_edit, button("Save rate", self.save_rate, "secondary"), 1))
+        inner.addWidget(self.rate_message)
+        inner.addWidget(label("Every computer uses this rate when a customer pays in the other currency. Set it each morning.", "caption"))
+        layout.addWidget(self.rate_frame)
+
         self.staff_frame, inner = panel("Staff")
         self.staff = QComboBox()
         inner.addWidget(label("Give a staff member a temporary PIN. They must choose their own at the next sign-in.", "caption"))
@@ -50,12 +71,34 @@ class ManagementTab(QWidget):
         self.sync_text.setText(self.window.sync_text.text() if result else "Not synced yet")
         found = sorted(ctx.backup_dir.glob("*.db"))[-4:] if ctx.backup_dir.exists() else []
         self.backups.setText("Newest backups:\n" + "\n".join(f"  {p.name}" for p in reversed(found)) if found else "No backups yet.")
+        items = problems.refused(ctx.db)
+        self.refused_frame.setVisible(bool(items))
+        self.refused_text.setText("The server refused these. What you saw on screen has been put back to the server's version.\n" +
+                                  "\n".join(f"- {i['what']}: {i['reason']}" for i in items))
+        self.rate_text.setText(rates.describe(ctx.db))
+        self.rate_frame.setVisible(user.get("role") in ("owner", "manager", "accountant"))
         manager = user.get("role") in ("owner", "manager")
         self.staff_frame.setVisible(manager)
         self.staff.clear()
         for person in ctx.accounts.users():
             if person["id"] != user.get("id") and (user.get("role") == "owner" or person["role"] != "owner"):
                 self.staff.addItem(f"{person['name']} ({person['role']})", person["id"])
+
+    def clear_refused(self) -> None:
+        problems.clear(self.ctx.db)
+        self.window.refresh_refused()
+        self.refresh()
+
+    def save_rate(self) -> bool:
+        try:
+            rates.set_rate(self.ctx.db, self.window.user["id"], self.rate_edit.text())
+        except (ValueError, NotAllowed) as error:
+            self.rate_message.setText(str(error))
+            return False
+        self.rate_message.setText("")
+        self.rate_edit.clear()
+        self.window.data_changed()
+        return True
 
     def back_up_now(self) -> None:
         try:

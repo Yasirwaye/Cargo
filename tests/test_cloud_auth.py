@@ -113,6 +113,26 @@ class AuthTests(unittest.TestCase):
             status, _ = raw("POST", "/api/v1/enroll", json.dumps({"code": "CODE-A1-0030", "device_id": identity.device_id, "public_key": bad}).encode())
             self.assertEqual(status, 400)
 
+    def test_a_reinstalled_computer_can_register_again_with_a_new_code_and_the_old_key_stops_working(self):
+        old = self.pc()
+        self.assertEqual(old.api.request("GET", "/api/v1/pull?since=0")["changes"], [])
+        again = Pc(URL, "A1", machine_id=old.device_id)                        # the same machine, a fresh install, so a new key
+        self.assertNotEqual(again.identity.public_hex, old.identity.public_hex)
+        again.enroll(next(self.codes["A1"]))
+        self.assertEqual(again.api.request("GET", "/api/v1/pull?since=0")["changes"], [])
+        with self.assertRaises(Refused):
+            old.api.request("GET", "/api/v1/pull?since=0")
+        self.assertEqual(len(self.cloud.query(f"SELECT 1 FROM devices WHERE device_id = '{old.device_id}'")), 1, "still one device")
+        self.assertEqual(len(self.cloud.query(f"SELECT 1 FROM licenses WHERE device_id = '{old.device_id}'")), 1)
+
+    def test_a_machine_registered_to_another_branch_cannot_be_taken_over_with_a_code_from_elsewhere(self):
+        victim = self.pc(tenant="B1")
+        thief = Pc(URL, "A1", machine_id=victim.device_id)
+        with self.assertRaises(Refused) as caught:
+            thief.enroll(next(self.codes["A1"]))
+        self.assertEqual(caught.exception.status, 409)
+        self.assertEqual(victim.api.request("GET", "/api/v1/pull?since=0")["changes"], [], "the real owner of that machine id is untouched")
+
     def test_the_identity_key_is_stored_wrapped_not_plain(self):
         pc = self.pc()
         stored = (pc.folder / "device.key").read_bytes()

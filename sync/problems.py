@@ -1,0 +1,30 @@
+"""Changes the server refused. Staff must be told: a refused change disappears from the screen, so it is listed until someone has read it."""
+import json
+
+from sync.outbox import now_iso
+
+OPS = {"customer.upsert": "customer", "shipment.create": "shipment", "shipment.update": "shipment change", "package.upsert": "package", "charge.add": "charge",
+       "payment.add": "payment", "event.add": "status step", "user.upsert": "staff account", "user.set_pin": "PIN change", "review.resolve": "review decision", "rate.set": "exchange rate"}
+
+
+def refused(db, limit: int = 20) -> list:
+    with db.get_db() as conn:
+        rows = conn.execute("SELECT payload, result, created_at FROM outbox WHERE state = 'rejected' ORDER BY n DESC LIMIT ?", (limit,)).fetchall()
+    out = []
+    for r in rows:
+        payload, result = json.loads(r["payload"]), json.loads(r["result"] or "{}")
+        data = payload.get("data", {})
+        what = OPS.get(payload["op"], payload["op"])
+        detail = data.get("ref") or data.get("name") or data.get("amount_minor") or ""
+        out.append({"when": r["created_at"], "what": f"{what} {detail}".strip(), "reason": result.get("detail", "refused")})
+    return out
+
+
+def count(db) -> int:
+    with db.get_db() as conn:
+        return conn.execute("SELECT count(*) FROM outbox WHERE state = 'rejected'").fetchone()[0]
+
+
+def clear(db) -> int:
+    with db.get_db(write=True) as conn:
+        return conn.execute("DELETE FROM outbox WHERE state = 'rejected'").rowcount

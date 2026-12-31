@@ -11,11 +11,11 @@ from unittest import mock
 from PySide6.QtWidgets import QApplication
 
 from app_context import AppContext
-from database.queries import customers, shipments
+from database.queries import customers, rates, shipments
 from sync.cycle import run_cycle
 from tests.cloud_fixture import URL, WORK, Cloud, admin_call
 from tests.helpers import device_id
-from ui.dialogs.shipment_dialogs import CarrierDialog, ChargeDialog, PaymentDialog, ReverseDialog
+from ui.dialogs.shipment_dialogs import CarrierDialog, ChargeDialog, PackageDialog, PaymentDialog, ReverseDialog
 from ui.main_window import MainWindow
 from ui.styles.theme_engine import apply_theme
 
@@ -187,6 +187,72 @@ class Phase2Screens(unittest.TestCase):
         self.assertNotIn("Reverse selected payment", {b.text() for b in ship.detail.findChildren(__import__("PySide6.QtWidgets", fromlist=["QPushButton"]).QPushButton)})
         manager.tabs.setCurrentWidget(manager_ship)
         self.shot(manager, "shipment-detail")
+
+    def test_management_sets_the_rate_and_payment_screens_use_it(self):
+        ctx = self.ctx()
+        manager, counter, accountant = self.window("manager", ctx), self.window("counter", ctx), self.window("accountant", ctx)
+        self.assertIsNone(counter.management)
+        self.assertIsNone(accountant.management, "an accountant has no Management page")
+        page = manager.management
+        page.rate_edit.setText("500000")
+        self.assertFalse(page.save_rate())
+        self.assertIn("believable", page.rate_message.text())
+        page.rate_edit.setText("129.5")
+        self.assertTrue(page.save_rate())
+        page.refresh()
+        self.assertIn("USD 1 = KES 129.5, set today by Manager Person", page.rate_text.text())
+        shipment_page = self.window("counter", ctx).pages["new_shipment"]
+        self.assertEqual(shipment_page.pay_rate.text(), "129.5", "the payment form starts with the shared rate")
+        self.assertIn("set today", shipment_page.rate_note.text())
+        manager.tabs.setCurrentWidget(page)
+        self.shot(manager, "management-rate")
+
+    def test_packages_and_notes_can_be_changed_after_saving_and_a_refused_change_is_shown_to_staff(self):
+        ctx = self.ctx()
+        window = self.window("counter", ctx)
+        page = window.pages["new_shipment"]
+        self.fill_form(page, phone="0799 123 456", pay="")
+        with mock.patch("ui.tabs.new_shipment_tab.show_info"):
+            page.save()
+        sid = page.last_saved["id"]
+        ship = window.pages["shipments"]
+        ship.open_shipment(sid)
+        add = PackageDialog(ctx, window.user, ship.shown)
+        add.weight.setText("3.5")
+        add.length.setText("20")
+        add.width.setText("20")
+        add.height.setText("20")
+        add.inside.setText("Shoes")
+        self.assertTrue(add.submit())
+        bad = PackageDialog(ctx, window.user, ship.shown)
+        bad.weight.setText("abc")
+        self.assertFalse(bad.submit())
+        self.assertIn("numbers", bad.message.text())
+        ship.open_shipment(sid)
+        self.assertEqual([p["package_ref"][-3:] for p in ship.shown["packages"]], ["P01", "P02"])
+        second = ship.shown["packages"][1]
+        edit = PackageDialog(ctx, window.user, ship.shown, second)
+        edit.weight.setText("4")
+        self.assertTrue(edit.submit())
+        ship.open_shipment(sid)
+        self.assertEqual(ship.shown["packages"][1]["weight_g"], 4000)
+        ship.notes.setText("Collect after 5 pm")
+        ship.save_notes()
+        ship.open_shipment(sid)
+        self.assertEqual(ship.shown["notes"], "Collect after 5 pm")
+        # something the server refuses (a warehouse account may not add customers; here faked from this PC) is shown, not silently lost
+        from sync import outbox
+        with ctx.db.get_db(write=True) as conn:
+            outbox.queue(conn, "customer.upsert", "customers", "00000000-0000-4000-8000-0000000000aa", {"name": "Not allowed"}, self.ids["warehouse"])
+        window.apply_cycle(run_cycle(ctx))
+        self.assertIn("1 change(s) refused", window.refused_label.text())
+        window.tabs.setCurrentWidget(window.tabs.widget(window.tabs.count() - 1)) if window.management else None
+        manager = self.window("manager", ctx)
+        manager.management.refresh()
+        self.assertFalse(manager.management.refused_frame.isHidden())
+        self.assertIn("role may not do that", manager.management.refused_text.text())
+        manager.management.clear_refused()
+        self.assertEqual(manager.refused_label.text(), "")
 
     def test_balances_are_shown_per_currency_and_open_the_shipment(self):
         ctx = self.ctx()

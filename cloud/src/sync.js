@@ -256,6 +256,14 @@ const planners = {
     return done(statements, { status: "flagged", detail: `${ship.derived_status} to ${type} is not an allowed step` });
   },
 
+  "rate.set"(env, dev, m, ctx, actor) {
+    const text = String(m.data?.usd_in_kes ?? "");
+    const value = Number(text);
+    if (!/^\d{1,5}(\.\d{1,8})?$/.test(text) || !(value >= 1 && value <= 10000)) return reject("That is not a believable USD to KES rate.");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(m.data?.rate_date ?? "")) return reject("A rate needs a date.");
+    return done(insertRow(env, dev, "exchange_rates", { id: m.id, tenant_id: dev.tenant_id, branch_id: dev.branch_id, rate_date: m.data.rate_date, usd_in_kes: text, set_by: actor.id, created_at: nowIso() }));
+  },
+
   "review.resolve"(env, dev, m, ctx, actor) {
     const item = ctx.reviews.get(m.id);
     if (!item) return reject("Unknown review item.");

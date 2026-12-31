@@ -8,6 +8,7 @@ from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QLabel, QMainWindow, QTa
 
 import config
 from licensing.export import export_all
+from sync import problems
 from sync.cycle import CycleResult, describe
 from sync.engine import RULES
 from ui.lock_notice import LockNotice
@@ -51,9 +52,10 @@ class MainWindow(QMainWindow):
         self.clock_label = label("", "caption")
         self.sync_text = QLabel("Not synced yet")
         self.licence_label = QLabel("")
+        self.refused_label = QLabel("")
         header.addWidget(self.title_label)
         header.addStretch()
-        for widget in (self.user_label, self.clock_label, self.sync_text, self.licence_label):
+        for widget in (self.user_label, self.clock_label, self.sync_text, self.refused_label, self.licence_label):
             header.addWidget(widget)
         self.sign_out_button = button("Sign out", self.sign_out, "quiet")
         header.addWidget(self.sign_out_button)
@@ -110,6 +112,7 @@ class MainWindow(QMainWindow):
     def data_changed(self) -> None:
         """Something was saved on this PC: refresh what is on screen and ask the background sync to send it soon."""
         self._refresh_current()
+        self.refresh_refused()
         self.sync_requested.emit()
 
     def open_shipment(self, shipment_id: str) -> None:
@@ -135,8 +138,14 @@ class MainWindow(QMainWindow):
         self.sync_text.setText(text)
         colour(self.sync_text, name)
         self.refresh_licence()
+        self.refresh_refused()
         self.lock.show_checked(self.ctx.licence.current().name in ("LOCKED", "INVALID", "NO_LICENCE", "WRONG_DATE"), result.online)
         self._refresh_current()
+
+    def refresh_refused(self) -> None:
+        count = problems.count(self.ctx.db)
+        self.refused_label.setText(f"{count} change(s) refused: see Management" if count else "")
+        colour(self.refused_label, "DANGER")
 
     def refresh_licence(self) -> None:
         state = self.ctx.licence.current() if self.ctx.licence else None

@@ -8,10 +8,10 @@ from pathlib import Path
 from database import keystore
 from database.connection import Database
 from database.init_db import init_database
-from database.queries import customers, money, payments, review, shipments
+from database.queries import customers, money, payments, rates, review, shipments
 from database.queries.permissions import NotAllowed
 from database.queries.phone import normalize_phone
-from sync import numbers
+from sync import numbers, outbox, problems
 from tests.cloud_fixture import URL, Cloud, admin_call
 from tests.helpers import Pc
 
@@ -232,6 +232,52 @@ class TwoPcTests(unittest.TestCase):
         self.assertEqual(a.digest(), m.digest())
         # receipts are numbered per PC with no clash
         self.assertEqual(len({p["receipt_no"] for p in shipments.get_shipment(a.db, made["id"])["payments"] if p["receipt_no"]}), 2)
+
+    def test_the_daily_rate_is_set_by_a_manager_shared_with_every_pc_and_checked_by_the_server(self):
+        a, m = self.pc(), self.pc()
+        counter, manager = self.users["counter"], self.users["manager"]
+        self.assertEqual(rates.current(a.db), {})
+        self.assertIn("No USD to KES rate", rates.describe(a.db))
+        for bad in ("0", "0.5", "20000", "abc", ""):
+            with self.assertRaises(ValueError):
+                rates.set_rate(m.db, manager, bad)
+        with self.assertRaises(NotAllowed):
+            rates.set_rate(a.db, counter, "129.5")                                     # a counter cannot set the rate
+        rates.set_rate(m.db, manager, "128.75")
+        rates.set_rate(m.db, manager, "129.5")                                           # a newer rate replaces the older one
+        m.sync()
+        a.sync()
+        current = rates.current(a.db)
+        self.assertEqual((current["rate"], current["is_today"], current["set_by"]), ("129.5", True, "Manager"))
+        self.assertIn("USD 1 = KES 129.5, set today by Manager", rates.describe(a.db))
+        a.raw_mutation("rate.set", "exchange_rates", str(uuid.uuid4()), {"rate_date": rates.business_date(), "usd_in_kes": "abc"}, user=manager)
+        a.raw_mutation("rate.set", "exchange_rates", str(uuid.uuid4()), {"rate_date": rates.business_date(), "usd_in_kes": "129.5"}, user=counter)
+        report = a.sync()
+        self.assertEqual(len(report.rejected), 2, "the server checks the value and the role too")
+        self.assertEqual(rates.current(a.db)["rate"], "129.5")
+
+    def test_packages_can_be_added_and_a_clash_is_refused_and_listed_for_staff(self):
+        a, b = self.pc(), self.pc()
+        counter = self.users["counter"]
+        cid = customers.create_customer(a.db, counter, "Package Customer")
+        sid = shipments.create_shipment(a.db, counter, cid, RECIPIENT, [PACKAGE], [], "KES", year=YEAR)["id"]
+        a.sync()
+        b.sync()
+        first = shipments.add_package(a.db, counter, sid, {"weight_g": 3000, "description": "Extra box"})
+        clash = shipments.add_package(b.db, counter, sid, {"weight_g": 4000, "description": "Another extra box"})     # both PCs picked package number 2
+        a.sync()
+        b.sync()
+        a.sync()
+        refs = [p["package_ref"][-3:] for p in shipments.get_shipment(a.db, sid)["packages"]]
+        self.assertEqual(refs, ["P01", "P02"], "only one package number 2 exists")
+        self.assertEqual(a.digest(), b.digest())
+        self.assertEqual(problems.count(b.db), 1, "the PC that lost the race is told")
+        item = problems.refused(b.db)[0]
+        self.assertIn("package", item["what"])
+        self.assertIn("already exists", item["reason"])
+        self.assertEqual((problems.count(a.db), problems.clear(b.db), problems.count(b.db)), (0, 1, 0))
+        with self.assertRaises(ValueError):
+            shipments.add_package(a.db, counter, sid, {"weight_g": 0})
 
     def test_a_manager_decides_a_held_conflict_and_a_flagged_step(self):
         a, b, m = self.pc(), self.pc(), self.pc()

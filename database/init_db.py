@@ -11,6 +11,10 @@ SCHEMA_VERSION = 1
 UPGRADE_DIR = SQL_DIR / "upgrades"     # 0002_something.sql takes version 1 to 2; shared with the cloud database
 
 
+def latest_version() -> int:
+    return max([SCHEMA_VERSION, *upgrade_files()])
+
+
 def schema_sql() -> str:
     return (SQL_DIR / "business_tables.sql").read_text(encoding="utf-8") + "\n" + (SQL_DIR / "local_infra.sql").read_text(encoding="utf-8")
 

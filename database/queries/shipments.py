@@ -105,6 +105,24 @@ def add_charge(db, actor_id: str, shipment_id: str, kind: str, amount_minor: int
     return cid
 
 
+def add_package(db, actor_id: str, shipment_id: str, spec: dict) -> str:
+    """One more package on a shipment that is already saved (the shipment's reference is reused: ...-P03)."""
+    (p,) = _clean_packages([spec])
+    pid = str(uuid.uuid4())
+    with db.get_db(write=True) as conn:
+        require(conn, actor_id, "package.upsert")
+        ship = conn.execute("SELECT ref, derived_status FROM shipments WHERE id = ?", (shipment_id,)).fetchone()
+        if not ship:
+            raise ValueError("Unknown shipment.")
+        number = conn.execute("SELECT COALESCE(MAX(package_no), 0) + 1 FROM shipment_packages WHERE shipment_id = ?", (shipment_id,)).fetchone()[0]
+        pref = numbers.package_reference(ship["ref"], number)
+        conn.execute("INSERT INTO shipment_packages (id, tenant_id, branch_id, shipment_id, package_no, package_ref, weight_g, length_mm, width_mm, height_mm, description, packaging_type, fragile, created_at) "
+                     "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (pid, db.get_setting("tenant_id"), db.get_setting("branch_id"), shipment_id, number, pref, p["weight_g"], p["length_mm"], p["width_mm"],
+                                                            p["height_mm"], p["description"], p["packaging_type"], p["fragile"], outbox.now_iso()))
+        outbox.queue(conn, "package.upsert", "shipment_packages", pid, {"shipment_id": shipment_id, "package_no": number, "package_ref": pref, **p}, actor_id)
+    return pid
+
+
 def next_statuses(status: str) -> list:
     return list(RULES["transitions"].get(status, []))
 

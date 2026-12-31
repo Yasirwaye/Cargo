@@ -12,7 +12,7 @@
     "EXCEPTION": ["IN_TRANSIT", "DELIVERED", "RETURNED", "CLOSED_LOST"],
     "DELIVERED": [], "CANCELLED": [], "RETURNED": [], "CLOSED_LOST": []
   },
-  "synced_tables": ["branches", "users", "customers", "shipments", "shipment_packages", "shipment_charges", "payments", "shipment_events", "review_items"],
+  "synced_tables": ["branches", "users", "customers", "shipments", "shipment_packages", "shipment_charges", "payments", "shipment_events", "review_items", "exchange_rates"],
   "field_classes": {
     "customers": { "A": ["name", "phone", "phone_normalized", "email", "residence", "notes"], "B": [] },
     "shipments": { "A": ["notes", "packaging_notes", "contents_category", "sender_snapshot", "recipient_snapshot"],
@@ -29,6 +29,7 @@
     "event.add": ["owner", "manager", "counter", "warehouse"],
     "user.upsert": ["owner", "manager"],
     "review.resolve": ["owner", "manager"],
+    "rate.set": ["owner", "manager", "accountant"],
     "user.set_pin": ["owner", "manager", "counter", "warehouse", "accountant"]
   },
   "tabs": {

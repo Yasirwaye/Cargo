@@ -2,7 +2,7 @@ from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QCheckBox, QComboBox, QDoubleSpinBox, QGridLayout, QLineEdit, QListWidget, QPlainTextEdit, QScrollArea, QTableWidget, QWidget
 
 import config
-from database.queries import customers, money, payments, shipments
+from database.queries import customers, money, payments, rates, shipments
 from database.queries.permissions import NotAllowed
 from database.queries.reference import CARRIERS, CONTENT_CATEGORIES, PAYMENT_METHODS
 from ui.styles.theme_engine import show_info
@@ -124,10 +124,11 @@ class NewShipmentTab(QWidget):
             self.pay_method.addItem(name, key)
         self.pay_ref = QLineEdit()
         self.pay_ref.setPlaceholderText("Reference (M-Pesa code, ...)")
-        self.pay_rate = QLineEdit(ctx.db.get_setting("last_usd_in_kes"))
+        self.pay_rate = QLineEdit(rates.current(ctx.db).get("rate", ctx.db.get_setting("last_usd_in_kes")))
         self.pay_rate.setPlaceholderText("Today's rate: KES for 1 USD (only when paying in the other currency)")
+        self.rate_note = label(rates.describe(ctx.db), "caption")
         box.addLayout(row(self.pay_amount, self.pay_currency))
-        for widget in (self.pay_method, self.pay_ref, self.pay_rate):
+        for widget in (self.pay_method, self.pay_ref, self.pay_rate, self.rate_note):
             box.addWidget(widget)
         grid.addWidget(frame, 3, 0, 1, 2)
 
@@ -259,4 +260,7 @@ class NewShipmentTab(QWidget):
         self.refresh_weights()
 
     def refresh(self) -> None:
-        pass
+        current = rates.current(self.ctx.db)
+        self.rate_note.setText(rates.describe(self.ctx.db))
+        if current and not self.pay_rate.hasFocus():
+            self.pay_rate.setText(current["rate"])

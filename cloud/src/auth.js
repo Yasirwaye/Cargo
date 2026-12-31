@@ -14,6 +14,8 @@ async function loadDevice(env, id) {
   return device;
 }
 
+export const forgetDevice = (id) => cache.delete(id);
+
 export function isLocked(device) {                       // the same rule the app applies on the computer itself
   if (!device || !device.expires_at) return false;
   if (device.lic_status === "LOCKED") return true;

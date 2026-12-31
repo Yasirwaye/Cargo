@@ -1,6 +1,6 @@
 # Phase 2 (Shipments and payments): progress
 
-Branch `phase2`. 111 tests pass on the Mac (90 from Phase 1 plus 21 new); CI on Windows and Linux runs them on every push.
+Branch `phase2`. 117 tests pass on the Mac; CI on Windows and Linux runs them on every push.
 
 ## Built
 
@@ -15,16 +15,24 @@ Branch `phase2`. 111 tests pass on the Mac (90 from Phase 1 plus 21 new); CI on 
 | 2.8 Review | A manager decides: accept the held value (it is applied on the server and reaches every PC), keep things as they are, or confirm a flagged step. A counter never sees the page |
 | 2.9 Permissions | Checked first on the PC (clear message) and again by the server |
 
+## Added after the first slice
+
+| Item | What exists |
+|---|---|
+| Shared daily USD to KES rate (plan 2.2) | A manager sets it in Management; it is a new database table delivered by the upgrade path (version 2) to every PC and to the cloud; every payment screen starts with it and says who set it and whether it is today's. The server checks the value and the role. |
+| Packages after saving | Add a package (next number, e.g. `-P03`) and correct a package's weight or size; two PCs adding the same number at once: one wins, the other is refused and told |
+| Shipment notes | Editable on the shipment page |
+| Refused changes are shown | A red "N change(s) refused" in the header and a list in Management with the reason; before this a refused change simply vanished from the screen |
+| Reinstalling a PC | The same machine can register again with a new one-time code from the SAME branch (a reinstall makes a new key); the old key stops working; a code from another company cannot take the machine over |
+
 ## Not yet built in Phase 2 (carry-over)
 
 | Item | Note |
 |---|---|
-| Daily exchange-rate table | The rate is typed with each payment and remembered as the default. A manager-set daily rate that every PC shares comes with the reference-data screens (Phase 5). |
 | Editing the lists (carriers, categories, payment methods) | Fixed defaults for the pilot; admin screens in Phase 5. |
-| Cash exchange record (change given in the other currency) | Not built; belongs with day closing (Phase 4). |
-| Edit a package's weight or add a package after saving | The logic exists (`update_package`); there is no screen yet. |
-| Edit shipment notes | The field is saved; there is no edit control yet. |
+| Cash exchange record (change given in the other currency) | Belongs with day closing (Phase 4). |
 | Duplicate-customer review items | A duplicate number is warned about when typing; the server does not create review items for it. |
+| Locking a shipment's sensitive details after handover | Needs manifests (Phase 4). |
 | Printing (receipt, label, A4 note) | Phase 3 |
 
 ## Findings made while building it

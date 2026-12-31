@@ -6,7 +6,7 @@ from pathlib import Path
 
 from database import driver, keystore
 from database.connection import Database, split_statements
-from database.init_db import SCHEMA_VERSION, init_database, schema_sql
+from database.init_db import SCHEMA_VERSION, init_database, latest_version, schema_sql
 from tests.helpers import make_db
 
 
@@ -15,9 +15,9 @@ class SchemaTests(unittest.TestCase):
         db = make_db()
         with db.get_db() as conn:
             tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
-            self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], SCHEMA_VERSION)
-        for table in ("branches", "users", "customers", "shipments", "shipment_packages", "shipment_charges", "payments",
-                      "shipment_events", "review_items", "audit_log", "app_config", "outbox", "sync_state", "number_blocks"):
+            self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], latest_version())
+        for table in ("branches", "users", "customers", "shipments", "shipment_packages", "shipment_charges", "payments", "exchange_rates",
+                      "shipment_events", "review_items", "audit_log", "app_config", "outbox", "sync_state", "number_blocks", "reconcile_queue"):
             self.assertIn(table, tables)
 
     def test_every_business_table_is_scoped_by_company_and_branch(self):
@@ -115,6 +115,7 @@ class BackupTests(unittest.TestCase):
 
 
 class UpgradeTests(unittest.TestCase):
+    NEXT = latest_version() + 1          # a made-up upgrade AFTER the real ones
     UP2 = "ALTER TABLE customers ADD COLUMN tag TEXT NOT NULL DEFAULT '';\nUPDATE customers SET tag = 'old';\n"
 
     def populated(self):
@@ -128,29 +129,29 @@ class UpgradeTests(unittest.TestCase):
 
     def test_upgrade_keeps_unsent_changes_and_takes_a_verified_backup_first(self):
         folder, db = self.populated()
-        result = init_database(db, folder / "backups", upgrades={2: self.UP2}, target=2)
+        result = init_database(db, folder / "backups", upgrades={self.NEXT: self.UP2}, target=self.NEXT)
         self.assertEqual(result, "upgraded")
         with db.get_db() as conn:
-            self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], 2)
+            self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], self.NEXT)
             self.assertEqual(conn.execute("SELECT tag FROM customers").fetchone()[0], "old")
             self.assertEqual(conn.execute("SELECT count(*) FROM outbox").fetchone()[0], 500)
-        backups = list((folder / "backups").glob("before-upgrade-to-2-*.db"))
+        backups = list((folder / "backups").glob(f"before-upgrade-to-{self.NEXT}-*.db"))
         self.assertEqual(len(backups), 1)
-        self.assertEqual(init_database(db, folder / "backups", upgrades={2: self.UP2}, target=2), "current")
+        self.assertEqual(init_database(db, folder / "backups", upgrades={self.NEXT: self.UP2}, target=self.NEXT), "current")
 
     def test_a_failing_upgrade_changes_nothing(self):
         folder, db = self.populated()
         broken = self.UP2 + "ALTER TABLE no_such_table ADD COLUMN x TEXT;\n"
         with self.assertRaises(driver.DatabaseError):
-            init_database(db, folder / "backups", upgrades={2: broken}, target=2)
+            init_database(db, folder / "backups", upgrades={self.NEXT: broken}, target=self.NEXT)
         with db.get_db() as conn:
-            self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], 1)
+            self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], self.NEXT - 1)
             self.assertNotIn("tag", [r[1] for r in conn.execute("PRAGMA table_info(customers)")])
             self.assertEqual(conn.execute("SELECT count(*) FROM outbox").fetchone()[0], 500)
 
     def test_a_database_from_a_newer_version_is_refused(self):
         folder, db = self.populated()
-        init_database(db, folder / "backups", upgrades={2: self.UP2}, target=2)
+        init_database(db, folder / "backups", upgrades={self.NEXT: self.UP2}, target=self.NEXT)
         with self.assertRaises(RuntimeError):
             init_database(db, folder / "backups", upgrades={}, target=1)
 

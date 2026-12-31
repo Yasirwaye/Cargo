@@ -77,7 +77,9 @@ class Cloud:
         wait_for_port_to_be_free()
         if port_is_answering():
             raise RuntimeError(f"Port {PORT} is already answering: an earlier Worker was not stopped.")
-        out = wrangler("d1", "execute", "DB", "--local", "--persist-to", str(self.state), "--file", str(CLOUD / "migrations" / "0001_init.sql"))
+        everything = self.state / "all-migrations.sql"
+        everything.write_text("\n".join(f.read_text(encoding="utf-8") for f in sorted((CLOUD / "migrations").glob("[0-9][0-9][0-9][0-9]_*.sql"))))
+        out = wrangler("d1", "execute", "DB", "--local", "--persist-to", str(self.state), "--file", str(everything))
         if out.returncode:
             raise RuntimeError(f"could not create the local cloud database: {out.stdout[-600:]} {out.stderr[-600:]}")
         self.log = open(self.state / "worker.log", "w")

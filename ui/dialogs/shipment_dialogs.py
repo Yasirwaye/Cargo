@@ -1,7 +1,7 @@
 from PySide6.QtWidgets import QComboBox, QDialog, QLineEdit, QVBoxLayout
 
 import config
-from database.queries import money, payments, shipments
+from database.queries import money, payments, rates, shipments
 from database.queries.permissions import NotAllowed
 from database.queries.reference import CARRIERS, PAYMENT_METHODS
 from ui.widgets import button, label, row
@@ -51,9 +51,10 @@ class PaymentDialog(_Dialog):
             self.method.addItem(name, key)
         self.reference = QLineEdit()
         self.reference.setPlaceholderText("Reference, for example the M-Pesa code")
-        self.rate = QLineEdit(ctx.db.get_setting("last_usd_in_kes"))
-        self.rate.setPlaceholderText("Today's rate: how many KES for 1 USD")
-        self.rate_label = label("Exchange rate (KES for 1 USD)", "caption")
+        current = rates.current(ctx.db)
+        self.rate = QLineEdit(current.get("rate", ctx.db.get_setting("last_usd_in_kes")))
+        self.rate.setPlaceholderText("How many KES for 1 USD")
+        self.rate_label = label(rates.describe(ctx.db), "caption")
         self.layout_.addWidget(label("Amount", "caption"))
         self.layout_.addLayout(row(self.amount, self.currency))
         self.layout_.addWidget(label("Paid by", "caption"))
@@ -114,6 +115,41 @@ class CarrierDialog(_Dialog):
     def run(self) -> None:
         shipments.update_fields(self.ctx.db, self.user["id"], self.shipment["id"], carrier=self.carrier.currentText().strip(), carrier_service=self.service.text().strip(),
                                 tracking_no=self.tracking.text().strip())
+
+
+class PackageDialog(_Dialog):
+    """Add a package, or correct one's weight and size (a disagreement between two computers about the weight goes to a manager)."""
+
+    def __init__(self, ctx, user, shipment: dict, package: dict = None, parent=None):
+        super().__init__(f"{'Edit' if package else 'Add a package to'} {package['package_ref'][-3:] if package else shipment['ref']}", parent)
+        self.ctx, self.user, self.shipment, self.package = ctx, user, shipment, package
+        p = package or {}
+        self.weight, self.length, self.width, self.height = QLineEdit(f"{p.get('weight_g', 0) / 1000:g}" if p else ""), QLineEdit(), QLineEdit(), QLineEdit()
+        for edit, hint, key in ((self.weight, "Weight in kg", None), (self.length, "Length in cm", "length_mm"), (self.width, "Width in cm", "width_mm"), (self.height, "Height in cm", "height_mm")):
+            edit.setPlaceholderText(hint)
+            if key and p:
+                edit.setText(f"{p[key] / 10:g}")
+            self.layout_.addWidget(edit)
+        self.inside = QLineEdit(p.get("description", ""))
+        self.inside.setPlaceholderText("What is inside")
+        self.layout_.addWidget(self.inside)
+        self.finish("Save package")
+
+    def _number(self, edit, scale) -> int:
+        text = edit.text().strip() or "0"
+        try:
+            return round(float(text) * scale)
+        except ValueError:
+            raise ValueError("Weight and size must be numbers.") from None
+
+    def run(self) -> None:
+        values = {"weight_g": self._number(self.weight, 1000), "length_mm": self._number(self.length, 10), "width_mm": self._number(self.width, 10), "height_mm": self._number(self.height, 10)}
+        if self.package:
+            if values["weight_g"] <= 0:
+                raise ValueError("A package needs a weight.")
+            shipments.update_package(self.ctx.db, self.user["id"], self.package["id"], **values, description=self.inside.text().strip())
+        else:
+            shipments.add_package(self.ctx.db, self.user["id"], self.shipment["id"], {**values, "description": self.inside.text()})
 
 
 class ChargeDialog(_Dialog):

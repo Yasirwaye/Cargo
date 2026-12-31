@@ -4,7 +4,7 @@ from PySide6.QtWidgets import QComboBox, QLineEdit, QScrollArea, QSplitter, QVBo
 from database.queries import shipments
 from database.queries.permissions import NotAllowed
 from database.queries.reference import PAYMENT_METHODS
-from ui.dialogs.shipment_dialogs import CarrierDialog, ChargeDialog, PaymentDialog, ReverseDialog
+from ui.dialogs.shipment_dialogs import CarrierDialog, ChargeDialog, PackageDialog, PaymentDialog, ReverseDialog
 from ui.styles.theme_engine import show_error, show_info
 from ui.tabs.common import STATUS_NAMES, fill_table, fit_height, make_table, money, selected_id, when
 from ui.widgets import button, label, page_layout, panel, row
@@ -85,8 +85,9 @@ class ShipmentsTab(QWidget):
         r, snd = s["recipient"], s["sender"]
         box.addWidget(label(f"From: {snd.get('name', '')}  {snd.get('phone', '')}\nTo: {r.get('name', '')}  {r.get('phone', '')}\n{r.get('address', '')}  {r.get('city', '')}, {r.get('country', '')}", "itemName"))
         box.addWidget(label(f"Contents: {s['contents_category'] or '-'}   Carrier: {s['carrier'] or 'not booked yet'} {s['carrier_service']}   Tracking: {s['tracking_no'] or '-'}", "caption"))
-        if s["notes"]:
-            box.addWidget(label(f"Notes: {s['notes']}", "caption"))
+        self.notes = QLineEdit(s["notes"])
+        self.notes.setPlaceholderText("Notes about this shipment")
+        box.addLayout(row(self.notes, button("Save notes", self.save_notes, "quiet")))
         self.detail_layout.addWidget(frame)
 
         frame, box = panel("Packages")
@@ -94,7 +95,12 @@ class ShipmentsTab(QWidget):
         fill_table(table, [[p["package_ref"][-24:], f"{p['weight_g'] / 1000:g} kg", f"{p['chargeable_weight_g'] / 1000:g} kg", f"{p['length_mm'] / 10:g} x {p['width_mm'] / 10:g} x {p['height_mm'] / 10:g}",
                             p["description"] + (" (fragile)" if p["fragile"] else "")] for p in s["packages"]])
         fit_height(table, len(s["packages"]))
+        self.package_table = table
+        fill_ids = [p["id"] for p in s["packages"]]
+        for r_, pid in enumerate(fill_ids):
+            table.item(r_, 0).setData(Qt.ItemDataRole.UserRole, pid)
         box.addWidget(table)
+        box.addLayout(row(button("Add package", self.add_package, "quiet"), button("Edit selected package", self.edit_package, "quiet"), 1))
         self.detail_layout.addWidget(frame)
 
         frame, box = panel(f"Money   ({s['currency']})")
@@ -141,6 +147,26 @@ class ShipmentsTab(QWidget):
         if dialog.exec():
             show_info(self, "Payment saved", f"Receipt {dialog.receipt_no}")
             self._done()
+
+    def add_package(self) -> None:
+        if PackageDialog(self.ctx, self.window.user, self.shown, None, self).exec():
+            self._done()
+
+    def edit_package(self) -> None:
+        package = next((p for p in self.shown["packages"] if p["id"] == selected_id(self.package_table)), None)
+        if not package:
+            show_info(self, "Edit a package", "Select a package in the table first.")
+            return
+        if PackageDialog(self.ctx, self.window.user, self.shown, package, self).exec():
+            self._done()
+
+    def save_notes(self) -> None:
+        try:
+            shipments.update_fields(self.ctx.db, self.window.user["id"], self.shown["id"], notes=self.notes.text())
+        except (ValueError, NotAllowed) as error:
+            show_error(self, "Notes", str(error))
+            return
+        self._done()
 
     def add_charge(self) -> None:
         if ChargeDialog(self.ctx, self.window.user, self.shown, self).exec():
