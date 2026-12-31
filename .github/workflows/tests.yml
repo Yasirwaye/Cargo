@@ -1,29 +1,55 @@
-# Runs the tests on every push. Written but NOT yet run on GitHub (it runs the first time this file is pushed).
+# Runs every test on a real Windows machine and on Linux, on every push. Failures are also written as annotations.
 name: Tests
 on:
   push:
-    branches: [main]
+    branches: ["**"]
   pull_request:
   workflow_dispatch:
 permissions:
   contents: read
 env:
   QT_QPA_PLATFORM: offscreen
+  PYTHONUTF8: "1"
 jobs:
-  windows-local:
-    # The tests that need no cloud, on a real Windows machine: encrypted database, backups, upgrades, key protection, label drawing.
+  windows:
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
           cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
       - run: python -m pip install -r requirements-dev.txt
-      - run: python -m unittest tests.test_database tests.test_schema_parity phase0.encryption.test_p0_1_encryption phase0.encryption.test_p0_2_recovery phase0.encryption.test_p0_3_migration phase0.printing.test_p0_7_printing -v
-  full:
-    # Everything, including the sync tests against the real Worker running locally.
+      - name: Phase 1 tests
+        id: phase1
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          python -m unittest discover -s tests -t . -v 2>&1 | tee phase1.txt
+      - name: Report Phase 1
+        if: always()
+        run: python tools/ci_report.py phase1.txt "Windows: Phase 1 tests"
+      - name: Phase 0 tests
+        id: phase0
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          python -m unittest discover -s phase0 -t . -p "test_*.py" -v 2>&1 | tee phase0.txt
+      - name: Report Phase 0
+        if: always()
+        run: python tools/ci_report.py phase0.txt "Windows: Phase 0 tests"
+      - name: Fail if any suite failed
+        if: steps.phase1.outcome == 'failure' || steps.phase0.outcome == 'failure'
+        run: exit 1
+  linux:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -37,5 +63,24 @@ jobs:
           node-version: 22
       - run: npm ci
       - run: python -m pip install -r requirements-dev.txt
-      - run: python -m unittest discover -s tests -t . -v
-      - run: python -m unittest discover -s phase0 -t . -p "test_*.py"
+      - name: Phase 1 tests
+        id: phase1
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          python -m unittest discover -s tests -t . -v 2>&1 | tee phase1.txt
+      - name: Report Phase 1
+        if: always()
+        run: python tools/ci_report.py phase1.txt "Linux: Phase 1 tests"
+      - name: Phase 0 tests
+        id: phase0
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          python -m unittest discover -s phase0 -t . -p "test_*.py" -v 2>&1 | tee phase0.txt
+      - name: Report Phase 0
+        if: always()
+        run: python tools/ci_report.py phase0.txt "Linux: Phase 0 tests"
+      - name: Fail if any suite failed
+        if: steps.phase1.outcome == 'failure' || steps.phase0.outcome == 'failure'
+        run: exit 1
