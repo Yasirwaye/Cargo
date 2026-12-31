@@ -60,7 +60,7 @@ function mergeFields(env, dev, m, tbl, current, data, base) {
 async function loadContext(env, dev, list) {
   const ids = (pick) => [...new Set(list.map(pick).flat().filter(Boolean))];
   const mutationIds = ids((m) => m.mutation_id);
-  const userIds = ids((m) => [m.user_id, m.op === "user.upsert" ? m.id : null]);
+  const userIds = ids((m) => [m.user_id, m.op === "user.upsert" || m.op === "user.set_pin" ? m.id : null]);
   const customerIds = ids((m) => (m.op === "customer.upsert" ? m.id : null));
   const shipmentIds = ids((m) => (m.op === "shipment.update" ? m.id : ["package.upsert", "charge.add", "payment.add", "event.add"].includes(m.op) ? m.data?.shipment_id : null));
   const refs = ids((m) => (m.op === "shipment.create" ? m.data?.ref : null));
@@ -246,6 +246,20 @@ const planners = {
     return done(statements, { status: "flagged", detail: `${ship.derived_status} to ${type} is not an allowed step` });
   },
 
+  "user.set_pin"(env, dev, m, ctx, actor) {
+    const target = ctx.users.get(m.id);
+    if (!target) return reject("Unknown user.");
+    if (actor.id !== target.id) {                        // changing someone ELSE's PIN is a manager's job, and always leaves it temporary
+      if (!["owner", "manager"].includes(actor.role)) return reject("Only a manager can reset someone else's PIN.");
+      if (target.role === "owner" && actor.role !== "owner") return reject("Only an owner can reset an owner's PIN.");
+    }
+    const pinHash = m.data?.pin_hash;
+    if (typeof pinHash !== "string" || !/^[0-9a-f]{32}\$[0-9a-f]{64}$/.test(pinHash)) return reject("That PIN is not valid.");
+    const changes = { pin_hash: pinHash, must_change_pin: actor.id === target.id ? 0 : 1 };
+    ctx.users.set(target.id, { ...target, ...changes, row_rev: target.row_rev + 1 });
+    return done(guardedUpdate(env, dev, "users", target, changes));
+  },
+
   "user.upsert"(env, dev, m, ctx, actor) {
     const d = m.data || {};
     const current = ctx.users.get(m.id);
@@ -340,6 +354,13 @@ export async function pull(env, url, dev) {
   const { results } = await env.DB.prepare(`SELECT seq, tbl, row_id, op, data FROM change_log WHERE tenant_id = ?1 AND branch_id = ?2 AND seq > ?3 AND tbl IN (${placeholders(rules.synced_tables.length)}) ORDER BY seq LIMIT 200`)
     .bind(dev.tenant_id, dev.branch_id, since, ...rules.synced_tables).all();
   return json(200, { changes: results.map((r) => ({ ...r, data: JSON.parse(r.data) })), more: results.length === 200, server_time: nowIso() });
+}
+
+export async function row(env, url, dev) {             // the server's own copy of one row, for a PC whose change was not applied as it expected
+  const table = url.searchParams.get("table"), id = url.searchParams.get("id") || "";
+  if (!rules.synced_tables.includes(table)) return json(400, { message: "Unknown table." });
+  const found = await env.DB.prepare(`SELECT * FROM ${table} WHERE id = ?1 AND tenant_id = ?2 AND branch_id = ?3`).bind(id, dev.tenant_id, dev.branch_id).first();
+  return json(200, { row: found || null });
 }
 
 export async function blocks(env, dev, bodyText) {

@@ -1,0 +1,110 @@
+"""Application entry point. Run with: python app.py"""
+import logging
+import sys
+from logging.handlers import RotatingFileHandler
+
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtWidgets import QApplication, QMessageBox
+
+import config
+from app_context import AppContext
+from sync.qt_worker import SyncController
+from ui.dialogs.enroll_dialog import EnrollDialog
+from ui.dialogs.signin_dialog import SignInDialog
+from ui.main_window import MainWindow
+from ui.styles.theme_engine import apply_theme, show_info
+
+logger = logging.getLogger("labuuh")
+
+
+def setup_logging() -> None:
+    config.APP_DATA_DIR.mkdir(parents=True, exist_ok=True)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+                        handlers=[logging.StreamHandler(), RotatingFileHandler(config.LOG_PATH, maxBytes=1_000_000, backupCount=3, encoding="utf-8")])
+
+
+def report_unexpected_error(exc_type, exc, tb) -> None:
+    """Without this, Qt may close the whole app when any button handler fails."""
+    if issubclass(exc_type, KeyboardInterrupt):
+        sys.__excepthook__(exc_type, exc, tb)
+        return
+    logger.critical("Unexpected error", exc_info=(exc_type, exc, tb))
+    QMessageBox.critical(None, config.APP_NAME, f"Something went wrong:\n\n{exc}\n\nDetails were saved to:\n{config.LOG_PATH}")
+
+
+def sign_in(window: MainWindow, ctx) -> bool:
+    dialog = SignInDialog(ctx, window)
+    if dialog.exec():
+        window.signed_out = False
+        window.set_user(dialog.user)
+        return True
+    return False
+
+
+def selftest() -> int:
+    """Used by the build: start the packaged program with no screen and no server, prove every part loads, print one line of JSON, exit."""
+    import json
+    import tempfile
+    from pathlib import Path
+
+    from app_context import AppContext
+    from database import driver, keystore
+    from sync.engine import RULES
+
+    app = QApplication(sys.argv)
+    apply_theme(app)
+    ctx = AppContext(Path(tempfile.mkdtemp()), machine_id="LBC-PC-0000-0001")
+    ctx.db.set_setting("tenant_name", "Selftest")
+    window = MainWindow(ctx)                                     # the real screens, so a missing Qt plugin, icon or style would show up here
+    SignInDialog(ctx, window)
+    assert not window.grab().isNull()
+    assert ctx.db.integrity_ok() and not ctx.db.path.read_bytes().startswith(b"SQLite format 3")
+    print(json.dumps({"selftest": "ok", "version": config.APP_VERSION, "frozen": bool(getattr(sys, "frozen", False)), "driver": driver.driver.__name__,
+                      "key_protection": keystore.BACKEND, "rules": len(RULES["transitions"]), "database_encrypted": True}))
+    return 0
+
+
+def main() -> int:
+    if "--selftest" in sys.argv:
+        return selftest()
+    app = QApplication(sys.argv)
+    app.setApplicationName(config.APP_NAME)
+    setup_logging()
+    apply_theme(app)
+    try:
+        ctx = AppContext(config.APP_DATA_DIR)
+        problems = ctx.startup_checks()
+    except Exception as exc:  # noqa: BLE001
+        logger.critical("Startup failed", exc_info=True)
+        QMessageBox.critical(None, f"{config.APP_NAME} could not start", f"{exc}\n\nDetails were saved to:\n{config.LOG_PATH}")
+        return 1
+    if not ctx.enrolled and not EnrollDialog(ctx).exec():
+        return 0
+    window = MainWindow(ctx)
+    controller = SyncController(ctx, app)
+    controller.cycle_done.connect(window.apply_cycle)
+    window.sync_requested.connect(controller.trigger)
+    window.show()
+    sys.excepthook = report_unexpected_error
+    app.aboutToQuit.connect(controller.stop)
+    if problems:
+        show_info(window, config.APP_NAME, "\n".join(problems))
+    hourly = QTimer(app)
+    hourly.timeout.connect(lambda: ctx.backup("hourly"))
+    hourly.start(60 * 60 * 1000)
+    controller.start()
+    if not ctx.accounts.users():                       # a new computer has no staff list until its first sync
+        from sync.cycle import run_cycle
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            run_cycle(ctx)
+        finally:
+            QApplication.restoreOverrideCursor()
+    if not sign_in(window, ctx):
+        return 0
+    window.sign_out_button.clicked.connect(lambda: QTimer.singleShot(0, lambda: sign_in(window, ctx) or app.quit()))
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

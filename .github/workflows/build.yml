@@ -1,0 +1,63 @@
+# Builds the Windows installer you will test on your laptop. Download it from the finished run's "Artifacts" section.
+name: Build installer
+on:
+  push:
+    branches: ["**"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  PYTHONUTF8: "1"
+jobs:
+  windows-installer:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: python -m pip install -r requirements.txt pyinstaller==6.22.3
+      - name: Quick safety tests before building
+        run: python -m unittest tests.test_database tests.test_schema_parity
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+      - name: Build the program and the installer
+        run: python build_executable.py 2>&1 | tee build.txt
+      - name: Start the built program with no screen (self-test)
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          "./dist/Labuuh Cargo/Labuuh Cargo.exe" --selftest 2>&1 | tee selftest-built.txt
+      - name: Install it silently and start the INSTALLED program (self-test)
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          VERSION=$(python -c "import config; print(config.APP_VERSION)")
+          ./dist/LabuuhCargo-Setup-$VERSION.exe //VERYSILENT //SUPPRESSMSGBOXES //NORESTART //DIR="C:\\LabuuhCargoTest" //LOG="C:\\install.log"
+          ls "/c/LabuuhCargoTest" | head -20
+          "/c/LabuuhCargoTest/Labuuh Cargo.exe" --selftest 2>&1 | tee selftest-installed.txt
+      - name: Report the results
+        if: always()
+        run: |
+          for f in selftest-built.txt selftest-installed.txt; do [ -f $f ] || echo "(did not run)" > $f; done
+          tail -40 build.txt > build-tail.txt 2>/dev/null || true
+          python - <<'PY'
+          import pathlib
+          esc = lambda s: s.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+          for title, name in (("Built program self-test", "selftest-built.txt"), ("Installed program self-test", "selftest-installed.txt"), ("Build output (last lines)", "build-tail.txt")):
+              p = pathlib.Path(name)
+              print(f"::notice title={title}::{esc(p.read_text(errors='replace')[-3000:] if p.exists() else '(none)')}")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LabuuhCargo-Windows-installer
+          path: dist/LabuuhCargo-Setup-*.exe
+          if-no-files-found: error

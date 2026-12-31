@@ -106,8 +106,7 @@ CREATE TABLE devices (                                   -- a registered PC; it 
 
 CREATE TABLE licenses (                                  -- one row per PC, controlled from the owner's dashboard
     device_id TEXT PRIMARY KEY, status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'LOCKED')),
-    expires_at TEXT NOT NULL, grace_days INTEGER NOT NULL DEFAULT 0, lock_level TEXT NOT NULL DEFAULT 'B' CHECK (lock_level IN ('A', 'B')),
-    pin_reset_at REAL);
+    expires_at TEXT NOT NULL, grace_days INTEGER NOT NULL DEFAULT 0, lock_level TEXT NOT NULL DEFAULT 'B' CHECK (lock_level IN ('A', 'B')));
 
 CREATE TABLE enrolment_codes (                           -- one-time codes the owner hands to a branch to register a new PC
     code_hash TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, branch_id TEXT NOT NULL, label TEXT NOT NULL DEFAULT '',
@@ -128,6 +127,7 @@ CREATE TABLE number_blocks (
 
 CREATE TABLE viewers (                                   -- phone viewer accounts: read-only by construction
     id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, branch_id TEXT NOT NULL, name TEXT NOT NULL,
-    pin_hash TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'DISABLED')));
+    pin_hash TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'DISABLED')),
+    failed_attempts INTEGER NOT NULL DEFAULT 0, locked_until TEXT);
 
 CREATE TABLE _guard (ok INTEGER NOT NULL CHECK (ok = 1)); -- a conditional write that changed nothing inserts NULL here, which cancels the whole batch

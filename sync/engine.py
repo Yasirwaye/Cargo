@@ -59,6 +59,7 @@ class SyncEngine:
             reply = self.api.request("POST", "/api/v1/push", {"mutations": mutations}, extra_headers)
             extra_headers = None
             retry = False
+            by_id = {m["mutation_id"]: m for m in mutations}
             with self.db.get_db(write=True) as conn:
                 for result in reply["results"]:
                     status = result["status"]
@@ -66,6 +67,11 @@ class SyncEngine:
                         conn.execute("UPDATE outbox SET attempts = attempts + 1 WHERE mutation_id = ?", (result["mutation_id"],))
                         retry = True
                         continue
+                    if status in ("rejected", "held", "flagged"):          # what this PC assumed happened did not: fetch the server's version
+                        sent = by_id[result["mutation_id"]]
+                        conn.execute("INSERT OR IGNORE INTO reconcile_queue (tbl, row_id) VALUES (?, ?)", (sent["table"], sent["id"]))
+                        if sent["table"] != "shipments" and sent["data"].get("shipment_id"):
+                            conn.execute("INSERT OR IGNORE INTO reconcile_queue (tbl, row_id) VALUES ('shipments', ?)", (sent["data"]["shipment_id"],))
                     conn.execute("UPDATE outbox SET state = ?, result = ? WHERE mutation_id = ?",
                                  ("rejected" if status == "rejected" else "done", json.dumps(result), result["mutation_id"]))
                     if status == "rejected":
@@ -75,6 +81,26 @@ class SyncEngine:
             report.sent += len(rows)
             if retry:
                 raise Offline("The server asked for some changes to be sent again in a moment.")
+
+    # ---- reconcile: the server's version of rows whose change was refused, held or flagged ----------------------
+    def reconcile(self) -> int:
+        """Only runs when nothing is waiting to be sent, so a row is never replaced while a newer change of ours is still on its way."""
+        with self.db.get_db() as conn:
+            if conn.execute("SELECT count(*) FROM outbox WHERE state = 'pending'").fetchone()[0]:
+                return 0
+            targets = [(r["tbl"], r["row_id"]) for r in conn.execute("SELECT tbl, row_id FROM reconcile_queue")]
+        if not targets:
+            return 0
+        fetched = [(table, row_id, self.api.request("GET", f"/api/v1/row?table={table}&id={row_id}")["row"]) for table, row_id in targets]
+        with self.db.get_db(write=True) as conn:
+            conn.execute("PRAGMA defer_foreign_keys = ON")           # a refused shipment and its refused packages go together
+            for table, row_id, row in fetched:
+                if row is None:
+                    conn.execute(f"DELETE FROM {table} WHERE id = ?", (row_id,))
+                else:
+                    self._apply(conn, {"tbl": table, "data": row})
+            conn.executemany("DELETE FROM reconcile_queue WHERE tbl = ? AND row_id = ?", targets)
+        return len(targets)
 
     # ---- pull -------------------------------------------------------------------------------------------------
     def last_seq(self) -> int:
@@ -116,6 +142,7 @@ class SyncEngine:
     def sync(self, year: int, **options) -> SyncReport:
         self.ensure_numbers(year)
         report = self.push(options.get("push_headers"))
+        self.reconcile()
         report.pulled = self.pull(options.get("interrupt_after"))
         with self.db.get_db(write=True) as conn:
             conn.execute("INSERT OR REPLACE INTO sync_state (key, value) VALUES ('last_sync_at', ?)", (now_iso(),))

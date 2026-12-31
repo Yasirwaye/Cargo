@@ -27,7 +27,15 @@
     "charge.add": ["owner", "manager", "counter", "accountant"],
     "payment.add": ["owner", "manager", "counter", "accountant"],
     "event.add": ["owner", "manager", "counter", "warehouse"],
-    "user.upsert": ["owner", "manager"]
+    "user.upsert": ["owner", "manager"],
+    "user.set_pin": ["owner", "manager", "counter", "warehouse", "accountant"]
+  },
+  "tabs": {
+    "owner": ["new_shipment", "shipments", "balances", "dispatch", "customers", "reports", "review", "management"],
+    "manager": ["new_shipment", "shipments", "balances", "dispatch", "customers", "reports", "review", "management"],
+    "counter": ["new_shipment", "shipments", "balances", "customers"],
+    "warehouse": ["shipments", "dispatch"],
+    "accountant": ["balances", "reports"]
   },
   "reversal_roles": ["owner", "manager", "accountant"],
   "currencies": ["KES", "USD"],

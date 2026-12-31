@@ -10,6 +10,7 @@ from database.connection import Database
 from database.init_db import init_database
 from sync import numbers, outbox
 from sync.engine import RULES, SyncEngine
+from sync.enrolment import save_enrolment
 from sync.http import Api, enroll
 from sync.identity import Identity
 
@@ -45,9 +46,7 @@ class Pc:
     # ---- joining the company ------------------------------------------------------------------------------------
     def enroll(self, code: str) -> dict:
         answer = enroll(self.url, self.identity, code, "test PC")
-        for key, value in (("tenant_id", answer["tenant"]["id"]), ("branch_id", answer["branch"]["id"]), ("branch_code", answer["branch"]["code"]),
-                           ("reference_prefix", answer["tenant"]["reference_prefix"])):
-            self.db.set_setting(key, value)
+        save_enrolment(self.db, answer)
         self.branch_id = answer["branch"]["id"]
         return answer
 

@@ -1,0 +1,167 @@
+"""Main window: header, role-based tabs, the lock overlay and the sync label."""
+import json
+from datetime import datetime
+from pathlib import Path
+
+from PySide6.QtCore import QTimer, Signal
+from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QLabel, QMainWindow, QTabWidget, QVBoxLayout, QWidget
+
+import config
+from licensing.export import export_all
+from sync.cycle import CycleResult, describe
+from sync.engine import RULES
+from ui.lock_notice import LockNotice
+from ui.styles.theme_engine import Palette, show_error, show_info
+from ui.tabs.management_tab import ManagementTab
+from ui.tabs.placeholder import PlaceholderTab
+from ui.widgets import button, colour, label
+
+TABS = {
+    "new_shipment": ("New Shipment", "Phase 2", "Register a shipment: customer, recipient, packages, charges and payment."),
+    "shipments": ("Shipments", "Phase 2 and 4", "Every shipment by status, with packing, labels, carrier details and tracking."),
+    "balances": ("Balances", "Phase 2", "Who still owes money, per currency, and payment reversals."),
+    "dispatch": ("Dispatch", "Phase 4", "Carrier manifests and handover."),
+    "customers": ("Customers", "Phase 2", "The customer list and their history."),
+    "reports": ("Reports", "Phase 5", "Daily summary, shipments, revenue and cash by currency, balances, cash closing."),
+    "review": ("Review", "Phase 2", "Conflicts and flagged items that a manager decides."),
+}
+
+
+class MainWindow(QMainWindow):
+    sync_requested = Signal()
+
+    def __init__(self, ctx):
+        super().__init__()
+        self.ctx, self.user, self.last_result = ctx, None, None
+        self.resize(1280, 800)
+        self.setMinimumSize(1024, 680)
+        central = QWidget()
+        self.setCentralWidget(central)
+        layout = QVBoxLayout(central)
+        layout.setContentsMargins(6, 4, 6, 0)
+        layout.setSpacing(2)
+
+        header = QHBoxLayout()
+        header.setContentsMargins(10, 6, 10, 4)
+        header.setSpacing(16)
+        self.title_label = label(f"{ctx.tenant_name}  -  {ctx.branch_name}", "shop")
+        self.user_label = label("", "caption")
+        self.clock_label = label("", "caption")
+        self.sync_text = QLabel("Not synced yet")
+        self.licence_label = QLabel("")
+        header.addWidget(self.title_label)
+        header.addStretch()
+        for widget in (self.user_label, self.clock_label, self.sync_text, self.licence_label):
+            header.addWidget(widget)
+        self.sign_out_button = button("Sign out", self.sign_out, "quiet")
+        header.addWidget(self.sign_out_button)
+        layout.addLayout(header)
+
+        self.banner = QLabel("")
+        self.banner.setWordWrap(True)
+        self.banner.hide()
+        layout.addWidget(self.banner)
+        self.tabs = QTabWidget()
+        layout.addWidget(self.tabs)
+        self.lock = LockNotice(ctx.machine_id, central)
+        self.lock.check_requested.connect(self.sync_requested.emit)
+        self.lock.export_requested.connect(self.export_data)
+        self.lock.hide()
+        self.signed_out = False
+
+        self._clock = QTimer(self)
+        self._clock.timeout.connect(self._tick)
+        self._clock.start(1000)
+        self._tick()
+        self.set_user(None)
+        self.refresh_licence()
+
+    # ---- who is signed in ---------------------------------------------------------------------------------------
+    def set_user(self, user) -> None:
+        self.user = user
+        self.user_label.setText(f"{user['name']} ({user['role']})" if user else "Not signed in")
+        self.sign_out_button.setVisible(bool(user))
+        self.tabs.clear()
+        self.management = None
+        for tab_id in (RULES["tabs"].get(user["role"], []) if user else []):
+            if tab_id == "management":
+                self.management = ManagementTab(self.ctx, self)
+                self.tabs.addTab(self.management, "Management")
+            else:
+                title, phase, description = TABS[tab_id]
+                self.tabs.addTab(PlaceholderTab(title, phase, description), title)
+        self._place_lock()
+
+    def sign_out(self) -> None:
+        self.signed_out = True
+        self.set_user(None)
+
+    def tab_titles(self) -> list:
+        return [self.tabs.tabText(i) for i in range(self.tabs.count())]
+
+    # ---- the header -------------------------------------------------------------------------------------------
+    def _tick(self) -> None:
+        self.clock_label.setText(datetime.now().strftime("%a %d %b %Y, %I:%M %p"))
+
+    def apply_cycle(self, result: CycleResult) -> None:
+        self.last_result = result
+        text, name = describe(result)
+        self.sync_text.setText(text)
+        colour(self.sync_text, name)
+        self.refresh_licence()
+        self.lock.show_checked(self.ctx.licence.current().name in ("LOCKED", "INVALID", "NO_LICENCE", "WRONG_DATE"), result.online)
+        if self.management:
+            self.management.refresh()
+
+    def refresh_licence(self) -> None:
+        state = self.ctx.licence.current() if self.ctx.licence else None
+        if state is None:
+            return
+        self.licence_label.setText(state.label)
+        colour(self.licence_label, "WARNING" if state.name in ("DUE_SOON", "GRACE") else "DANGER")
+        self.read_only = not state.can["create"]
+        self.banner.hide()
+        self.lock.hide()
+        if state.name in ("DUE_SOON", "GRACE"):
+            self._banner(state.message, Palette.WARNING)
+        elif not state.can["create"]:
+            if state.can["view"]:                                           # lock level A: look but do not touch
+                self._banner(f"Read only: {state.message} You can look at everything, print copies and export your data.", Palette.DANGER_FILL)
+            else:                                                           # lock level B: export only
+                self.lock.set_state(state, self.ctx.db.get_setting("support_phone"))
+                self.lock.show()
+                self._place_lock()
+
+    def _banner(self, text: str, background: str) -> None:
+        self.banner.setText(text)
+        self.banner.setStyleSheet(f"background-color: {background}; color: {Palette.BG_DARK if background == Palette.WARNING else Palette.TEXT_PRIMARY}; "
+                                  f"padding: 6px 12px; border-radius: 6px; font-weight: bold;")
+        self.banner.show()
+
+    def _place_lock(self) -> None:
+        self.lock.setGeometry(self.tabs.geometry())
+        self.lock.raise_()
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        QTimer.singleShot(0, self._place_lock)
+
+    # ---- sync on request ----------------------------------------------------------------------------------------
+    def sync_now(self) -> None:
+        self.sync_text.setText("Syncing...")
+        self.sync_requested.emit()
+
+    # ---- export: allowed in every state --------------------------------------------------------------------------
+    def export_data(self, folder: str = None, quiet: bool = False) -> dict:
+        folder = folder or QFileDialog.getExistingDirectory(self, "Choose where to save your data")
+        if not folder:
+            return {}
+        target = Path(folder) / f"LabuuhCargo-export-{datetime.now():%Y%m%d-%H%M%S}"
+        try:
+            counts = export_all(self.ctx.db, target)
+        except Exception as error:  # noqa: BLE001
+            show_error(self, "Export", f"The data could not be exported.\n{error}")
+            return {}
+        if not quiet:
+            show_info(self, "Export", f"Your data was saved in:\n{target}\n\n" + "\n".join(f"{t}: {n}" for t, n in counts.items()))
+        return counts

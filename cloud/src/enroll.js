@@ -23,6 +23,6 @@ export async function enroll(env, request) {
       env.DB.prepare("DELETE FROM _guard"),
     ]);
   } catch (error) { return json(409, { message: "That code or computer is already registered." }); }
-  return json(200, { tenant: { id: tenant.id, name: tenant.name, reference_prefix: tenant.reference_prefix },
+  return json(200, { licence_public_key: env.LICENSE_PUBLIC_KEY || "", support_phone: env.SUPPORT_PHONE || "", tenant: { id: tenant.id, name: tenant.name, reference_prefix: tenant.reference_prefix },
     branch: { id: branch.id, code: branch.code, name: branch.name, timezone: branch.timezone }, licence_expires_at: row.licence_expires_at });
 }

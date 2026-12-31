@@ -7,6 +7,9 @@ CREATE TABLE outbox (                                    -- every change is writ
     attempts INTEGER NOT NULL DEFAULT 0, result TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')));
 CREATE INDEX idx_outbox_state ON outbox (state, n);
 
+CREATE TABLE reconcile_queue (                           -- rows whose change was refused, held or flagged: the server's version replaces ours
+    tbl TEXT NOT NULL, row_id TEXT NOT NULL, PRIMARY KEY (tbl, row_id));
+
 CREATE TABLE sync_state (key TEXT PRIMARY KEY, value TEXT NOT NULL);   -- last_seq, last_sync_at, epoch ...
 
 CREATE TABLE number_blocks (                             -- ranges of reference numbers this computer may use while offline

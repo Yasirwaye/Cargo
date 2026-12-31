@@ -8,7 +8,7 @@ async function loadDevice(env, id) {
   const hit = cache.get(id);
   if (hit && Date.now() - hit.at < ttl) return hit.device;
   const device = await env.DB.prepare(
-    "SELECT d.*, l.status AS lic_status, l.expires_at, l.grace_days, l.lock_level, l.pin_reset_at FROM devices d LEFT JOIN licenses l ON l.device_id = d.device_id WHERE d.device_id = ?1")
+    "SELECT d.*, l.status AS lic_status, l.expires_at, l.grace_days, l.lock_level FROM devices d LEFT JOIN licenses l ON l.device_id = d.device_id WHERE d.device_id = ?1")
     .bind(id).first();
   if (ttl > 0) cache.set(id, { device, at: Date.now() });
   return device;

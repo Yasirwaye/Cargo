@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Labuuh Cargo owner dashboard</title>
+<style>
+body{font:14px Arial,sans-serif;background:#0B132B;color:#fff;margin:0;padding:16px}
+h1{font-size:20px;margin:0 0 12px}h2{font-size:15px;color:#00E5FF;margin:20px 0 6px}
+table{border-collapse:collapse;width:100%;background:#141E38}th,td{border:1px solid #26345A;padding:5px 8px;text-align:left;vertical-align:top}th{color:#94A3B8;font-weight:normal}
+button{background:#00E5FF;border:0;border-radius:4px;padding:5px 9px;font-weight:bold;cursor:pointer;margin:2px}
+button.lock,button.danger{background:#EF4444;color:#fff}button.quiet{background:#2E3D65;color:#fff}button.pin{background:#F59E0B}
+input,select{background:#0D1630;border:1px solid #26345A;color:#fff;border-radius:4px;padding:5px;margin:2px}
+.WORKING{color:#10B981}.UNPAID,.LOCKED{color:#F87171;font-weight:bold}.note{color:#94A3B8;font-size:12px}#msg{min-height:20px;color:#F59E0B}
+.box{background:#141E38;border:1px solid #26345A;border-radius:8px;padding:10px;margin:6px 0}
+</style></head><body>
+<h1>Labuuh Cargo owner dashboard</h1>
+<div id="login" class="box">Owner token: <input id="token" type="password" size="40"> <button id="go">Open</button>
+<div class="note">The token is kept only in this browser tab and sent only to this address.</div></div>
+<div id="msg"></div>
+<div id="app" hidden>
+<h2>Companies and branches</h2><div id="tenants"></div>
+<div class="box">New company: <input id="t-id" placeholder="short id"> <input id="t-name" placeholder="name"> <input id="t-prefix" placeholder="prefix (LBC)" size="8"> <button id="t-add">Create</button>
+ &nbsp; New branch: <select id="b-tenant"></select> <input id="b-code" placeholder="code (NBO)" size="7"> <input id="b-name" placeholder="name"> <button id="b-add">Create</button>
+ <div class="note">A branch is refused when the company is at its plan limit. Raise the limit in the company's row first (that is how the second branch is switched on).</div></div>
+<h2>Computers and licences</h2><div id="devices"></div>
+<h2>Staff accounts</h2><div id="users"></div>
+<div class="box">New staff account: <select id="u-tenant"></select> <select id="u-branch"></select> <input id="u-name" placeholder="name"> <select id="u-role"><option>owner</option><option>manager</option><option>counter</option><option>warehouse</option><option>accountant</option></select> <button id="u-add">Create</button></div>
+<h2>Register a new computer</h2>
+<div class="box"><select id="c-tenant"></select> <select id="c-branch"></select> <input id="c-label" placeholder="label (Counter 1)"> <input id="c-days" size="4" value="30" title="licence days from today"> days <button id="c-add">Make a one-time code</button> <b id="c-code"></b></div>
+<h2>Phone viewers (read only)</h2><div id="viewers"></div>
+<div class="box">New viewer: <select id="v-tenant"></select> <select id="v-branch"></select> <input id="v-id" placeholder="login name"> <input id="v-name" placeholder="name"> <input id="v-pin" placeholder="PIN" size="6"> <button id="v-add">Create</button></div>
+</div>
+<script>
+const $=id=>document.getElementById(id);let token=sessionStorage.getItem("lbc_owner_token")||"",data=null;
+const say=t=>$("msg").textContent=t||"";
+async function api(method,path,body){const r=await fetch("/admin/api/"+path,{method,headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:body?JSON.stringify(body):undefined});
+ const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.message||("Error "+r.status));return j}
+function el(tag,text,cls){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e}
+function table(headers,rows){const t=el("table"),h=t.insertRow();headers.forEach(x=>h.appendChild(el("th",x)));rows.forEach(r=>{const tr=t.insertRow();r.forEach(c=>{const td=tr.insertCell();c instanceof Node?td.appendChild(c):td.textContent=c})});return t}
+function btn(text,cls,fn){const b=el("button",text,cls);b.onclick=async()=>{try{say("");await fn();await load()}catch(e){say(e.message)}};return b}
+function fill(sel,items,val,label){sel.replaceChildren(...items.map(i=>{const o=el("option",label(i));o.value=val(i);return o}))}
+function shown(d){if(d.status==="REVOKED")return["SWITCHED OFF","LOCKED"];if(d.lic_status==="LOCKED")return["LOCKED","LOCKED"];if(d.expires_at&&d.expires_at<data.today)return["UNPAID","UNPAID"];return["WORKING","WORKING"]}
+async function load(){data=await api("GET","overview");
+ const names=Object.fromEntries(data.tenants.map(t=>[t.id,t.name]));
+ $("tenants").replaceChildren(table(["Company","Prefix","Branches (active / allowed)","Computers allowed per branch",""],data.tenants.map(t=>{
+  const used=data.branches.filter(b=>b.tenant_id===t.id&&b.status==="active");const cell=el("span");
+  const lim=el("input");lim.size=3;lim.value=t.max_active_branches;
+  cell.append(btn("Save limit","quiet",()=>api("POST","tenants/limits",{tenant_id:t.id,max_active_branches:+lim.value})),lim);
+  return[t.name,t.reference_prefix,used.map(b=>b.code+" "+b.name).join(", ")+"  ("+used.length+" / "+t.max_active_branches+")",String(t.max_devices_per_branch),cell]})));
+ $("devices").replaceChildren(table(["Computer","Company / branch","Last seen","Version","State","Paid until","Grace","Level",""],data.devices.map(d=>{
+  const [s,c]=shown(d),acts=el("span"),days=el("input");days.size=3;days.value=30;
+  acts.append(btn("Extend","", ()=>api("POST","license",{tenant_id:d.tenant_id,device_id:d.device_id,extend_days:+days.value})),days,
+   btn("Lock","lock",()=>api("POST","license",{tenant_id:d.tenant_id,device_id:d.device_id,status:"LOCKED"})),
+   btn("Unlock","",()=>api("POST","license",{tenant_id:d.tenant_id,device_id:d.device_id,status:"ACTIVE"})),
+   btn("Level "+(d.lock_level==="B"?"B (export only)":"A (read only)"),"quiet",()=>api("POST","license",{tenant_id:d.tenant_id,device_id:d.device_id,lock_level:d.lock_level==="B"?"A":"B"})),
+   btn("Switch off","danger",()=>confirm("Switch this computer off for good?")&&api("POST","devices/revoke",{tenant_id:d.tenant_id,device_id:d.device_id})));
+  return[d.label+" "+d.device_id,(names[d.tenant_id]||"")+" / "+d.branch_id.slice(0,8),d.last_sync_at||"never",d.app_version,el("b",s,c),d.expires_at||"",String(d.grace_days),d.lock_level,acts]})));
+ $("users").replaceChildren(table(["Name","Role","Company","Status",""],data.users.map(u=>[u.name,u.role,names[u.tenant_id]||"",u.no_pin?"no PIN yet":u.status,
+  btn("Reset PIN","pin",()=>confirm("Reset the PIN of "+u.name+"? Only do this when the owner is on the phone with you.")&&api("POST","reset-pin",{tenant_id:u.tenant_id,user_id:u.id}))])));
+ $("viewers").replaceChildren(table(["Viewer","Name","Status",""],data.viewers.map(v=>[v.id,v.name,v.status,btn(v.status==="ACTIVE"?"Switch off":"Switch on",v.status==="ACTIVE"?"danger":"",()=>api("POST","viewers/status",{tenant_id:v.tenant_id,id:v.id,status:v.status==="ACTIVE"?"DISABLED":"ACTIVE"}))])));
+ for(const p of ["b","u","c","v"])fill($(p+"-tenant"),data.tenants,t=>t.id,t=>t.name);
+ for(const p of ["u","c","v"]){const sync=()=>fill($(p+"-branch"),data.branches.filter(b=>b.tenant_id===$(p+"-tenant").value),b=>b.id,b=>b.code+" "+b.name);$(p+"-tenant").onchange=sync;sync()}
+ $("app").hidden=false;$("login").hidden=true}
+$("go").onclick=async()=>{token=$("token").value;sessionStorage.setItem("lbc_owner_token",token);try{await load()}catch(e){say(e.message);sessionStorage.removeItem("lbc_owner_token")}};
+$("t-add").onclick=()=>btn("","",()=>api("POST","tenants",{id:$("t-id").value,name:$("t-name").value,reference_prefix:$("t-prefix").value||"LBC"})).onclick();
+$("b-add").onclick=()=>btn("","",()=>api("POST","branches",{tenant_id:$("b-tenant").value,code:$("b-code").value,name:$("b-name").value})).onclick();
+$("u-add").onclick=()=>btn("","",()=>api("POST","users",{tenant_id:$("u-tenant").value,branch_id:$("u-branch").value,name:$("u-name").value,role:$("u-role").value})).onclick();
+$("c-add").onclick=()=>btn("","",async()=>{const d=new Date(Date.now()+86400000*(+$("c-days").value||30)).toISOString().slice(0,10);
+ const r=await api("POST","enrolment-codes",{tenant_id:$("c-tenant").value,branch_id:$("c-branch").value,label:$("c-label").value,licence_expires_at:d});$("c-code").textContent="Code (shown once): "+r.code}).onclick();
+$("v-add").onclick=()=>btn("","",()=>api("POST","viewers",{tenant_id:$("v-tenant").value,branch_id:$("v-branch").value,id:$("v-id").value,name:$("v-name").value,pin:$("v-pin").value})).onclick();
+if(token)load().catch(e=>{say(e.message)});
+</script></body></html>

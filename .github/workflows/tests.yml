@@ -61,6 +61,36 @@ jobs:
       - name: Report 1c
         if: always()
         run: python tools/ci_report.py p1c.txt "Windows Phase 1 sync tests"
+      - name: Phase 1 owner, licence, viewer and sync-cycle tests
+        id: p1d
+        continue-on-error: true
+        timeout-minutes: 10
+        run: |
+          set -o pipefail
+          python -m unittest tests.test_owner_licence_viewer tests.test_cycle -v 2>&1 | tee p1d.txt
+      - name: Report 1d
+        if: always()
+        run: python tools/ci_report.py p1d.txt "Windows Phase 1 owner licence viewer tests"
+      - name: Phase 1 app window tests
+        id: p1e
+        continue-on-error: true
+        timeout-minutes: 10
+        run: |
+          set -o pipefail
+          python -m unittest tests.test_app_shell -v 2>&1 | tee p1e.txt
+      - name: Report 1e
+        if: always()
+        run: python tools/ci_report.py p1e.txt "Windows Phase 1 app window tests"
+      - name: Phase 1 simulation (many PCs, flaky network)
+        id: p1f
+        continue-on-error: true
+        timeout-minutes: 15
+        run: |
+          set -o pipefail
+          python -m unittest tests.test_simulation -v 2>&1 | tee p1f.txt
+      - name: Report 1f
+        if: always()
+        run: python tools/ci_report.py p1f.txt "Windows Phase 1 simulation"
       - name: Phase 0 tests
         id: phase0
         continue-on-error: true
@@ -111,7 +141,7 @@ jobs:
           [ -f /c/Users/Public/prints/result.txt ] || echo "(the step did not run)" > /c/Users/Public/prints/result.txt
           python tools/ci_notice.py "Windows print path" /c/Users/Public/prints/result.txt
       - name: Fail if any suite failed
-        if: steps.p1a.outcome == 'failure' || steps.p1b.outcome == 'failure' || steps.p1c.outcome == 'failure' || steps.phase0.outcome == 'failure'
+        if: steps.p1a.outcome == 'failure' || steps.p1b.outcome == 'failure' || steps.p1c.outcome == 'failure' || steps.p1d.outcome == 'failure' || steps.p1e.outcome == 'failure' || steps.p1f.outcome == 'failure' || steps.phase0.outcome == 'failure'
         run: exit 1
   linux:
     runs-on: ubuntu-latest
@@ -158,6 +188,36 @@ jobs:
       - name: Report 1c
         if: always()
         run: python tools/ci_report.py p1c.txt "Linux Phase 1 sync tests"
+      - name: Phase 1 owner, licence, viewer and sync-cycle tests
+        id: p1d
+        continue-on-error: true
+        timeout-minutes: 10
+        run: |
+          set -o pipefail
+          python -m unittest tests.test_owner_licence_viewer tests.test_cycle -v 2>&1 | tee p1d.txt
+      - name: Report 1d
+        if: always()
+        run: python tools/ci_report.py p1d.txt "Linux Phase 1 owner licence viewer tests"
+      - name: Phase 1 app window tests
+        id: p1e
+        continue-on-error: true
+        timeout-minutes: 10
+        run: |
+          set -o pipefail
+          python -m unittest tests.test_app_shell -v 2>&1 | tee p1e.txt
+      - name: Report 1e
+        if: always()
+        run: python tools/ci_report.py p1e.txt "Linux Phase 1 app window tests"
+      - name: Phase 1 simulation (many PCs, flaky network)
+        id: p1f
+        continue-on-error: true
+        timeout-minutes: 15
+        run: |
+          set -o pipefail
+          python -m unittest tests.test_simulation -v 2>&1 | tee p1f.txt
+      - name: Report 1f
+        if: always()
+        run: python tools/ci_report.py p1f.txt "Linux Phase 1 simulation"
       - name: Phase 0 tests
         id: phase0
         continue-on-error: true
@@ -169,5 +229,5 @@ jobs:
         if: always()
         run: python tools/ci_report.py phase0.txt "Linux Phase 0 tests"
       - name: Fail if any suite failed
-        if: steps.p1a.outcome == 'failure' || steps.p1b.outcome == 'failure' || steps.p1c.outcome == 'failure' || steps.phase0.outcome == 'failure'
+        if: steps.p1a.outcome == 'failure' || steps.p1b.outcome == 'failure' || steps.p1c.outcome == 'failure' || steps.p1d.outcome == 'failure' || steps.p1e.outcome == 'failure' || steps.p1f.outcome == 'failure' || steps.phase0.outcome == 'failure'
         run: exit 1

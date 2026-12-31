@@ -1,0 +1,53 @@
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtWidgets import QDialog, QLineEdit, QVBoxLayout
+
+import config
+from sync.http import Offline, Refused
+from ui.widgets import button, label, row
+
+
+class EnrollDialog(QDialog):
+    """First run on a new computer: the owner gives you a one-time code. It registers this computer with the company."""
+
+    def __init__(self, ctx, parent=None):
+        super().__init__(parent)
+        self.ctx = ctx
+        self.setWindowTitle("Connect this computer")
+        self.setMinimumWidth(460)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(24, 22, 24, 22)
+        layout.setSpacing(10)
+        layout.addWidget(label("Welcome to Labuuh Cargo", "shop"))
+        layout.addWidget(label("Ask the owner for the server address and a one-time code. This computer needs the internet for this step only.", "caption"))
+        self.server = QLineEdit(config.SERVER_URL)
+        self.server.setPlaceholderText("Server address (https://...)")
+        self.code = QLineEdit()
+        self.code.setPlaceholderText("One-time code, like ABCD-EFGH-JKLM")
+        self.name = QLineEdit()
+        self.name.setPlaceholderText("Name of this computer, for example Counter 1")
+        self.message = label("", "hint")
+        self.message.setWordWrap(True)
+        for widget in (self.server, self.code, self.name, self.message):
+            layout.addWidget(widget)
+        layout.addLayout(row(button("Connect", self.connect_now, "primary")))
+
+    def connect_now(self) -> bool:
+        server, code = self.server.text().strip(), self.code.text().strip()
+        if not server or not code:
+            self.message.setText("Type the server address and the code.")
+            return False
+        try:
+            self.ctx.db.set_setting("device_label", self.name.text().strip())
+            QGuiApplication.setOverrideCursor(__import__("PySide6.QtCore", fromlist=["Qt"]).Qt.CursorShape.WaitCursor)
+            try:
+                self.ctx.enroll(server, code)
+            finally:
+                QGuiApplication.restoreOverrideCursor()
+        except Refused as error:
+            self.message.setText(error.body.get("message", "The code was not accepted."))
+            return False
+        except (Offline, ValueError) as error:
+            self.message.setText(f"Could not reach the server. Check the address and the internet connection. ({error})")
+            return False
+        self.accept()
+        return True

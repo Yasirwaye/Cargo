@@ -22,6 +22,7 @@ URL = f"http://127.0.0.1:{PORT}"
 # a throwaway licence-signing key for the tests only
 SIGNING_KEY = Ed25519PrivateKey.generate()
 SIGNING_PUBLIC_HEX = SIGNING_KEY.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw).hex()
+ADMIN_TOKEN = "test-owner-token-not-for-production"
 SIGNING_PRIVATE_B64 = base64.b64encode(SIGNING_KEY.private_bytes(serialization.Encoding.DER, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())).decode()
 
 
@@ -66,7 +67,8 @@ def wait_for_port_to_be_free(seconds: float = 20) -> None:
 class Cloud:
     def __init__(self, variables: dict = None):
         self.state = WORK / "cloud_state"
-        self.variables = {"LICENSE_KEY": SIGNING_PRIVATE_B64, **(variables or {})}
+        self.variables = {"LICENSE_KEY": SIGNING_PRIVATE_B64, "LICENSE_PUBLIC_KEY": SIGNING_PUBLIC_HEX, "VIEWER_SECRET": "test-viewer-secret-not-for-production",
+                          "ADMIN_TOKEN_HASH": hashlib.sha256(ADMIN_TOKEN.encode()).hexdigest(), **(variables or {})}
         self.process = None
 
     def start(self):
@@ -143,3 +145,15 @@ class Cloud:
         plain = [f"CODE-{tenant}-{n:04d}" for n in range(1, how_many + 1)]
         self.execute("\n".join(self.code_sql(tenant, branch, p) for p in plain))
         return plain
+
+
+def admin_call(method: str, path: str, body: dict = None, token: str = ADMIN_TOKEN):
+    """The owner dashboard's API. Returns (status, json)."""
+    import urllib.error
+    request = urllib.request.Request(URL + "/admin/api/" + path, method=method, data=json.dumps(body).encode() if body is not None else None,
+                                     headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json", "User-Agent": "LabuuhCargo/test"})
+    try:
+        with urllib.request.urlopen(request) as reply:
+            return reply.status, json.loads(reply.read() or b"{}")
+    except urllib.error.HTTPError as error:
+        return error.code, json.loads(error.read() or b"{}")
