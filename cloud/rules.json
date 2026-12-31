@@ -12,12 +12,27 @@
     "EXCEPTION": ["IN_TRANSIT", "DELIVERED", "RETURNED", "CLOSED_LOST"],
     "DELIVERED": [], "CANCELLED": [], "RETURNED": [], "CLOSED_LOST": []
   },
-  "append_only_tables": ["payments", "shipment_events"],
+  "synced_tables": ["branches", "users", "customers", "shipments", "shipment_packages", "shipment_charges", "payments", "shipment_events", "review_items"],
   "field_classes": {
-    "customers": { "A": ["name", "phone", "residence"], "B": [] },
-    "shipments": { "A": ["notes", "packaging_notes"], "B": ["weight_g", "carrier", "tracking_no", "price_minor", "currency"] }
+    "customers": { "A": ["name", "phone", "phone_normalized", "email", "residence", "notes"], "B": [] },
+    "shipments": { "A": ["notes", "packaging_notes", "contents_category", "sender_snapshot", "recipient_snapshot"],
+                   "B": ["carrier", "carrier_service", "tracking_no", "currency", "destination_country", "declared_value_minor"] },
+    "shipment_packages": { "A": ["description", "packaging_type", "fragile"], "B": ["weight_g", "length_mm", "width_mm", "height_mm"] }
   },
+  "op_roles": {
+    "customer.upsert": ["owner", "manager", "counter"],
+    "shipment.create": ["owner", "manager", "counter"],
+    "shipment.update": ["owner", "manager", "counter", "warehouse"],
+    "package.upsert": ["owner", "manager", "counter", "warehouse"],
+    "charge.add": ["owner", "manager", "counter", "accountant"],
+    "payment.add": ["owner", "manager", "counter", "accountant"],
+    "event.add": ["owner", "manager", "counter", "warehouse"],
+    "user.upsert": ["owner", "manager"]
+  },
+  "reversal_roles": ["owner", "manager", "accountant"],
   "currencies": ["KES", "USD"],
   "duplicate_payment_minutes": 15,
-  "max_mutations_per_push": 50
+  "max_mutations_per_push": 50,
+  "clock_skew_seconds": 300,
+  "block_size_default": 300
 }

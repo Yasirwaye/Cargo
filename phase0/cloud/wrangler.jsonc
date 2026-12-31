@@ -1,0 +1,10 @@
+{
+  // Phase 0 prototype. Runs locally only (wrangler dev --local). Nothing here is deployed to Cloudflare.
+  "name": "labuuh-cargo-proto",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-01",
+  "d1_databases": [
+    { "binding": "DB", "database_name": "labuuh-cargo-proto", "database_id": "00000000-0000-0000-0000-000000000000" }
+  ],
+  "vars": { "TEST_MODE": "1" }
+}

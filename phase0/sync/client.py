@@ -8,7 +8,7 @@ from pathlib import Path
 
 from phase0.encryption import edb
 
-RULES = json.loads((Path(__file__).resolve().parents[2] / "cloud" / "rules.json").read_text())
+RULES = json.loads((Path(__file__).resolve().parents[1] / "cloud" / "rules.json").read_text())
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS customers (id TEXT PRIMARY KEY, name TEXT, phone TEXT, residence TEXT, row_rev INTEGER);

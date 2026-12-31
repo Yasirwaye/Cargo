@@ -1,10 +1,10 @@
 {
-  // Phase 0 prototype. Runs locally only (wrangler dev --local). Nothing here is deployed to Cloudflare.
-  "name": "labuuh-cargo-proto",
-  "main": "src/worker.js",
+  // Local development only. A deploy config with the real database id is kept out of git (cloud/wrangler.deploy.jsonc).
+  "name": "labuuh-cargo",
+  "main": "src/index.js",
   "compatibility_date": "2026-12-01",
   "d1_databases": [
-    { "binding": "DB", "database_name": "labuuh-cargo-proto", "database_id": "00000000-0000-0000-0000-000000000000" }
+    { "binding": "DB", "database_name": "labuuh-cargo", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }
   ],
-  "vars": { "TEST_MODE": "1" }
+  "vars": { "TEST_MODE": "1", "DEVICE_CACHE_SECONDS": "0" }
 }

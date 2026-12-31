@@ -6,7 +6,7 @@ from pathlib import Path
 
 from phase0.common import WORK
 
-CLOUD = Path(__file__).resolve().parents[2] / "cloud"
+CLOUD = Path(__file__).resolve().parents[1] / "cloud"   # phase0/cloud, the prototype Worker
 PORT = 8799
 URL = f"http://127.0.0.1:{PORT}"
 

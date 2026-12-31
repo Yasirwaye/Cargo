@@ -1,0 +1,23 @@
+{
+  "_comment": "ONE rules file, loaded by both the Python app and the JavaScript Worker, so they cannot drift apart.",
+  "transitions": {
+    "NEW": ["CREATED"],
+    "CREATED": ["RECEIVED", "CANCELLED"],
+    "RECEIVED": ["PACKED", "ON_HOLD", "CANCELLED"],
+    "PACKED": ["MANIFESTED", "ON_HOLD", "CANCELLED"],
+    "MANIFESTED": ["HANDED_TO_CARRIER", "PACKED", "ON_HOLD"],
+    "HANDED_TO_CARRIER": ["IN_TRANSIT", "DELIVERED", "EXCEPTION"],
+    "IN_TRANSIT": ["DELIVERED", "EXCEPTION"],
+    "ON_HOLD": ["RECEIVED", "PACKED", "MANIFESTED", "CANCELLED"],
+    "EXCEPTION": ["IN_TRANSIT", "DELIVERED", "RETURNED", "CLOSED_LOST"],
+    "DELIVERED": [], "CANCELLED": [], "RETURNED": [], "CLOSED_LOST": []
+  },
+  "append_only_tables": ["payments", "shipment_events"],
+  "field_classes": {
+    "customers": { "A": ["name", "phone", "residence"], "B": [] },
+    "shipments": { "A": ["notes", "packaging_notes"], "B": ["weight_g", "carrier", "tracking_no", "price_minor", "currency"] }
+  },
+  "currencies": ["KES", "USD"],
+  "duplicate_payment_minutes": 15,
+  "max_mutations_per_push": 50
+}

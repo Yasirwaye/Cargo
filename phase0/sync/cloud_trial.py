@@ -17,7 +17,7 @@ from phase0.encryption import keystore
 from phase0.lock import lockstate
 from phase0.sync.client import Computer, Offline
 
-CLOUD = Path(__file__).resolve().parents[2] / "cloud"
+CLOUD = Path(__file__).resolve().parents[1] / "cloud"
 PUBLIC_HEX = (WORK / "test_signing_pub.hex").read_text().strip()
 KEY = keystore.new_key()
 LOG = []   # (label, method, path, status, client_ms)

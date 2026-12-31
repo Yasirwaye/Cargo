@@ -1,0 +1,41 @@
+# Runs the tests on every push. Written but NOT yet run on GitHub (it runs the first time this file is pushed).
+name: Tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  QT_QPA_PLATFORM: offscreen
+jobs:
+  windows-local:
+    # The tests that need no cloud, on a real Windows machine: encrypted database, backups, upgrades, key protection, label drawing.
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: python -m pip install -r requirements-dev.txt
+      - run: python -m unittest tests.test_database tests.test_schema_parity phase0.encryption.test_p0_1_encryption phase0.encryption.test_p0_2_recovery phase0.encryption.test_p0_3_migration phase0.printing.test_p0_7_printing -v
+  full:
+    # Everything, including the sync tests against the real Worker running locally.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: python -m pip install -r requirements-dev.txt
+      - run: python -m unittest discover -s tests -t . -v
+      - run: python -m unittest discover -s phase0 -t . -p "test_*.py"
