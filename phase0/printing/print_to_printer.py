@@ -35,6 +35,8 @@ def main() -> int:
         default = QPrinterInfo.defaultPrinterName()
         for info in QPrinterInfo.availablePrinters():
             print(("* " if info.printerName() == default else "  ") + info.printerName())
+            sizes = [s.name() for s in info.supportedPageSizes()]
+            print("      paper sizes this printer offers: " + (", ".join(sizes[:40]) + (" ..." if len(sizes) > 40 else "") if sizes else "(none reported)"))
         print("(* = default printer)")
         return 0
     if not (args.label or args.a4) or not (args.printer or args.pdf):

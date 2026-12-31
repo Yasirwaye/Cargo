@@ -1,3 +1,8 @@
+> **Update:** most of what this guide asked for is now proven automatically on a real Windows machine (see `WINDOWS-TEST-RESULTS.md`):
+> the encryption, crash and migration tests, the Windows key protection (including refusal for another account) and a packaged `.exe`.
+> What still needs the laptop is only **section D (the real label printer, its paper sizes and phone scanning)** and a real power cut.
+> You said you will test the `.exe` on the laptop when everything is built, so these wait until then.
+
 # Phase 0 on your Windows laptop
 
 This is everything the laptop must prove. Do the steps in order and keep the results.
