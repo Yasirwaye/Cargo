@@ -16,6 +16,9 @@ def main() -> int:
     text = path.read_text(encoding="utf-8", errors="replace") if path.exists() else "(no output file)"
     summary = [line for line in text.splitlines() if re.match(r"^(Ran \d+ tests?|OK|FAILED)", line)]
     print(f"::notice title={label}::{esc(' | '.join(summary) or 'no summary line found')}")
+    metrics = [line.strip() for line in text.splitlines() if line.strip().startswith("[metric]")]
+    if metrics:
+        print(f"::notice title={label} measurements::{esc(chr(10).join(metrics)[:12000])}")
     marker = text.find("\n======")
     if marker != -1:
         print(f"::error title={label} failures::{esc(text[marker:][:45000])}")

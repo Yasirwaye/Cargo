@@ -56,7 +56,7 @@ class Cloud:
         self.process = None
 
     def start(self):
-        shutil.rmtree(self.state, ignore_errors=True)
+        self.state = WORK / f"cloud_state-{os.getpid()}-{time.time_ns()}"   # always a new folder: Windows keeps files open after a stop
         self.state.mkdir(parents=True)
         out = wrangler("d1", "execute", "DB", "--local", "--persist-to", str(self.state), "--file", str(CLOUD / "migrations" / "0001_init.sql"))
         if out.returncode:

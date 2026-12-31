@@ -1,5 +1,6 @@
 """Helpers shared by the Phase 0 tests: a scratch folder and a results log for the Phase 0 report."""
 import json
+import os
 import platform
 import time
 from pathlib import Path
@@ -10,10 +11,8 @@ RESULTS = ROOT.parent / "docs" / "phase0-results.jsonl"
 
 
 def scratch(name: str) -> Path:
-    """An empty folder for one test."""
-    import shutil
-    folder = WORK / name
-    shutil.rmtree(folder, ignore_errors=True)
+    """An empty folder for one test. Always a NEW folder: Windows cannot delete a folder while any file in it is still open."""
+    folder = WORK / f"{name}-{os.getpid()}-{time.time_ns()}"
     folder.mkdir(parents=True)
     return folder
 

@@ -1,5 +1,6 @@
 """P0-10: the cloud database can be exported and restored into a brand-new database without losing anything.
 This is the off-site backup route (`wrangler d1 export`). A real Cloudflare database is exported the same way."""
+import time
 import unittest
 
 from phase0.common import metric, scratch
@@ -32,6 +33,7 @@ class D1BackupTests(unittest.TestCase):
         import shutil
         default_state = CLOUD / ".wrangler" / "state"
         shutil.rmtree(default_state, ignore_errors=True)
+        time.sleep(1)   # let Windows release the files of the stopped Worker
         shutil.copytree(first.state, default_state)
         dump = folder / "backup.sql"
         try:
@@ -45,13 +47,14 @@ class D1BackupTests(unittest.TestCase):
         second = LocalWorker([])
         second.state = folder / "restored_state"
         second.state.mkdir()
+        from phase0.sync.worker_fixture import NPX
         out = run("d1", "execute", "DB", "--local", "--persist-to", str(second.state), "--file", str(dump))
         self.assertEqual(out.returncode, 0, out.stdout[-600:] + out.stderr[-600:])
         second.process = None
         import subprocess, time, urllib.request
         from phase0.sync.worker_fixture import PORT
         second.log = open(second.state / "worker.log", "w")
-        second.process = subprocess.Popen(["npx", "wrangler", "dev", "--local", "--ip", "127.0.0.1", "--port", str(PORT), "--persist-to", str(second.state)],
+        second.process = subprocess.Popen([NPX, "wrangler", "dev", "--local", "--ip", "127.0.0.1", "--port", str(PORT), "--persist-to", str(second.state)],
                                           cwd=CLOUD, stdout=second.log, stderr=subprocess.STDOUT)
         try:
             for _ in range(120):

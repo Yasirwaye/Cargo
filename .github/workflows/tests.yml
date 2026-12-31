@@ -46,6 +46,35 @@ jobs:
       - name: Report Phase 0
         if: always()
         run: python tools/ci_report.py phase0.txt "Windows Phase 0 tests"
+      - name: Windows printers (information only)
+        continue-on-error: true
+        run: |
+          python -m phase0.printing.print_to_printer --list 2>&1 | tee printers.txt
+          python tools/ci_notice.py "Windows printers seen by Qt" printers.txt
+      - name: Package into one .exe and run it
+        id: bundle
+        continue-on-error: true
+        env:
+          MSYS_NO_PATHCONV: "1"
+        run: |
+          python -m pip install pyinstaller==6.22.3
+          pyinstaller --onefile --name bundlecheck --paths . --add-data "database/*.sql;database" --add-data "cloud/rules.json;cloud" --collect-all sqlcipher3 tools/bundle_check.py > pyinstaller.txt 2>&1 || (tail -40 pyinstaller.txt; exit 1)
+          ./dist/bundlecheck.exe 2>&1 | tee bundle.txt
+      - name: Report the packaged program
+        if: always()
+        run: |
+          [ -f bundle.txt ] || tail -60 pyinstaller.txt > bundle.txt
+          python tools/ci_notice.py "Windows packaged .exe" bundle.txt
+      - name: Key protection per Windows user
+        id: dpapi
+        continue-on-error: true
+        shell: pwsh
+        run: ./tools/ci_dpapi_cross_user.ps1
+      - name: Report key protection
+        if: always()
+        run: |
+          [ -f /c/Users/Public/dpapi_results.txt ] || echo "(the step did not run)" > /c/Users/Public/dpapi_results.txt
+          python tools/ci_notice.py "Windows key protection per user" /c/Users/Public/dpapi_results.txt
       - name: Fail if any suite failed
         if: steps.phase1.outcome == 'failure' || steps.phase0.outcome == 'failure'
         run: exit 1
@@ -61,6 +90,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3
       - run: npm ci
       - run: python -m pip install -r requirements-dev.txt
       - name: Phase 1 tests
