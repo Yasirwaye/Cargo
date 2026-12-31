@@ -36,7 +36,7 @@ jobs:
           python -m unittest discover -s tests -t . -v 2>&1 | tee phase1.txt
       - name: Report Phase 1
         if: always()
-        run: python tools/ci_report.py phase1.txt "Windows: Phase 1 tests"
+        run: python tools/ci_report.py phase1.txt "Windows Phase 1 tests"
       - name: Phase 0 tests
         id: phase0
         continue-on-error: true
@@ -45,7 +45,7 @@ jobs:
           python -m unittest discover -s phase0 -t . -p "test_*.py" -v 2>&1 | tee phase0.txt
       - name: Report Phase 0
         if: always()
-        run: python tools/ci_report.py phase0.txt "Windows: Phase 0 tests"
+        run: python tools/ci_report.py phase0.txt "Windows Phase 0 tests"
       - name: Fail if any suite failed
         if: steps.phase1.outcome == 'failure' || steps.phase0.outcome == 'failure'
         run: exit 1
@@ -71,7 +71,7 @@ jobs:
           python -m unittest discover -s tests -t . -v 2>&1 | tee phase1.txt
       - name: Report Phase 1
         if: always()
-        run: python tools/ci_report.py phase1.txt "Linux: Phase 1 tests"
+        run: python tools/ci_report.py phase1.txt "Linux Phase 1 tests"
       - name: Phase 0 tests
         id: phase0
         continue-on-error: true
@@ -80,7 +80,7 @@ jobs:
           python -m unittest discover -s phase0 -t . -p "test_*.py" -v 2>&1 | tee phase0.txt
       - name: Report Phase 0
         if: always()
-        run: python tools/ci_report.py phase0.txt "Linux: Phase 0 tests"
+        run: python tools/ci_report.py phase0.txt "Linux Phase 0 tests"
       - name: Fail if any suite failed
         if: steps.phase1.outcome == 'failure' || steps.phase0.outcome == 'failure'
         run: exit 1
