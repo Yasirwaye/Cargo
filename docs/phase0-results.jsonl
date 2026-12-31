@@ -33,3 +33,4 @@
 {"test": "P0-4", "name": "two computers, 240 changes created offline together, converged identically", "value": "yes", "unit": "", "platform": "Darwin 25.4.0 arm64", "python": "3.11.15", "at": "2026-12-31 22:50:19"}
 {"test": "P0-5", "name": "references unique across the two computers", "value": "40 of 40", "unit": "", "platform": "Darwin 25.4.0 arm64", "python": "3.11.15", "at": "2026-12-31 22:50:19"}
 {"test": "P0-10", "name": "database exported, restored into a fresh one: every table identical; PCs carried on; a new PC received all data", "value": "yes", "unit": "", "platform": "Darwin 25.4.0 arm64", "python": "3.11.15", "at": "2026-12-31 23:30:42"}
+{"test": "P0-10", "name": "database exported, restored into a fresh one: every table identical; PCs carried on; a new PC received all data", "value": "yes", "unit": "", "platform": "Darwin 25.4.0 arm64", "python": "3.11.15", "at": "2026-12-31 23:39:14"}

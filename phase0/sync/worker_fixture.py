@@ -28,6 +28,20 @@ def kill_strays():
         subprocess.run(["pkill", "-f", "workerd"], capture_output=True)
 
 
+def port_is_answering() -> bool:
+    try:
+        urllib.request.urlopen(URL + "/health", timeout=1)
+        return True
+    except OSError:
+        return False
+
+
+def wait_for_port_to_be_free(seconds: float = 20) -> None:
+    deadline = time.time() + seconds
+    while port_is_answering() and time.time() < deadline:
+        time.sleep(0.5)
+
+
 class LocalWorker:
     def __init__(self, devices: list, variables: dict = None):
         """devices: (machine_id, tenant_id, branch_id) tuples to register as ACTIVE."""
@@ -36,6 +50,7 @@ class LocalWorker:
     def start(self):
         self.state = WORK / f"worker_state-{os.getpid()}-{time.time_ns()}"   # always a new folder (Windows keeps files open)
         self.state.mkdir(parents=True)
+        wait_for_port_to_be_free()
         seed = (CLOUD / "schema.sql").read_text() + "\n" + "\n".join(
             f"INSERT INTO devices (machine_id, tenant_id, branch_id) VALUES ('{m}', '{t}', '{b}');" for m, t, b in self.devices)
         seed_file = self.state / "seed.sql"
@@ -68,6 +83,7 @@ class LocalWorker:
         if getattr(self, "log", None):
             self.log.close()
         kill_strays()   # wrangler starts child processes; make sure the port is free
+        wait_for_port_to_be_free()
 
     def query(self, sql: str) -> list:
         out = run("d1", "execute", "DB", "--local", "--persist-to", str(self.state), "--json", "--command", sql)

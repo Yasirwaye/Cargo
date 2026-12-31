@@ -49,6 +49,20 @@ def q(value) -> str:
     return "'" + str(value).replace("'", "''") + "'"
 
 
+def port_is_answering() -> bool:
+    try:
+        urllib.request.urlopen(URL + "/health", timeout=1)
+        return True
+    except OSError:
+        return False
+
+
+def wait_for_port_to_be_free(seconds: float = 20) -> None:
+    deadline = time.time() + seconds
+    while port_is_answering() and time.time() < deadline:
+        time.sleep(0.5)
+
+
 class Cloud:
     def __init__(self, variables: dict = None):
         self.state = WORK / "cloud_state"
@@ -58,11 +72,9 @@ class Cloud:
     def start(self):
         self.state = WORK / f"cloud_state-{os.getpid()}-{time.time_ns()}"   # always a new folder: Windows keeps files open after a stop
         self.state.mkdir(parents=True)
-        try:
-            urllib.request.urlopen(URL + "/health", timeout=1)
+        wait_for_port_to_be_free()
+        if port_is_answering():
             raise RuntimeError(f"Port {PORT} is already answering: an earlier Worker was not stopped.")
-        except OSError:
-            pass
         out = wrangler("d1", "execute", "DB", "--local", "--persist-to", str(self.state), "--file", str(CLOUD / "migrations" / "0001_init.sql"))
         if out.returncode:
             raise RuntimeError(f"could not create the local cloud database: {out.stdout[-600:]} {out.stderr[-600:]}")
@@ -91,6 +103,7 @@ class Cloud:
         if getattr(self, "log", None):
             self.log.close()
         kill_strays()
+        wait_for_port_to_be_free()
 
     def execute(self, sql: str) -> None:
         file = self.state / f"run-{time.time_ns()}.sql"

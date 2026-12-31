@@ -100,6 +100,16 @@ jobs:
         run: |
           [ -f /c/Users/Public/dpapi_results.txt ] || echo "(the step did not run)" > /c/Users/Public/dpapi_results.txt
           python tools/ci_notice.py "Windows key protection per user" /c/Users/Public/dpapi_results.txt
+      - name: Print through the Windows print system to a file printer
+        continue-on-error: true
+        shell: pwsh
+        timeout-minutes: 6
+        run: ./tools/ci_print_check.ps1
+      - name: Report printing
+        if: always()
+        run: |
+          [ -f /c/Users/Public/prints/result.txt ] || echo "(the step did not run)" > /c/Users/Public/prints/result.txt
+          python tools/ci_notice.py "Windows print path" /c/Users/Public/prints/result.txt
       - name: Fail if any suite failed
         if: steps.p1a.outcome == 'failure' || steps.p1b.outcome == 'failure' || steps.p1c.outcome == 'failure' || steps.phase0.outcome == 'failure'
         run: exit 1
