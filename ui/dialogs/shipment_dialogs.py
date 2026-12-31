@@ -3,7 +3,7 @@ from PySide6.QtWidgets import QComboBox, QDialog, QLineEdit, QVBoxLayout
 import config
 from database.queries import money, payments, rates, shipments
 from database.queries.permissions import NotAllowed
-from database.queries.reference import CARRIERS, PAYMENT_METHODS
+from database.queries import reference
 from ui.widgets import button, label, row
 
 
@@ -47,7 +47,7 @@ class PaymentDialog(_Dialog):
             self.currency.addItem(code)
         self.currency.setCurrentText(shipment["currency"])
         self.method = QComboBox()
-        for key, name in PAYMENT_METHODS.items():
+        for key, name in reference.payment_methods(ctx.db).items():
             self.method.addItem(name, key)
         self.reference = QLineEdit()
         self.reference.setPlaceholderText("Reference, for example the M-Pesa code")
@@ -55,29 +55,60 @@ class PaymentDialog(_Dialog):
         self.rate = QLineEdit(current.get("rate", ctx.db.get_setting("last_usd_in_kes")))
         self.rate.setPlaceholderText("How many KES for 1 USD")
         self.rate_label = label(rates.describe(ctx.db), "caption")
+        self.change_note = label("", "itemName")
+        self.change_currency = QComboBox()
+        for code in config.CURRENCIES:
+            self.change_currency.addItem(f"Give the change in {code}", code)
+        self.change_currency.setCurrentText(f"Give the change in {shipment['currency']}")
         self.layout_.addWidget(label("Amount", "caption"))
         self.layout_.addLayout(row(self.amount, self.currency))
         self.layout_.addWidget(label("Paid by", "caption"))
-        for widget in (self.method, self.reference, self.rate_label, self.rate):
+        for widget in (self.method, self.reference, self.rate_label, self.rate, self.change_note, self.change_currency):
             self.layout_.addWidget(widget)
-        self.currency.currentTextChanged.connect(self._toggle_rate)
-        self._toggle_rate()
+        for signal in (self.amount.textChanged, self.rate.textChanged, self.currency.currentTextChanged, self.change_currency.currentTextChanged):
+            signal.connect(self._update)
+        self._update()
         self.finish("Save payment")
 
-    def _toggle_rate(self) -> None:
-        other = self.currency.currentText() != self.shipment["currency"]
+    def _excess(self):
+        """How much of what the customer hands over is more than the balance, in the shipment's currency (or None)."""
+        try:
+            amount = money.to_minor(self.amount.text())
+            pay, ship = self.currency.currentText(), self.shipment["currency"]
+            converted = amount if pay == ship else money.convert(amount, money.rate_for(pay, ship, self.rate.text().strip()))
+        except (ValueError, ArithmeticError):
+            return None
+        balance = self.shipment["totals"]["balance_minor"]
+        return converted - balance if balance > 0 and converted > balance else None
+
+    def _update(self) -> None:
+        excess, ship = self._excess(), self.shipment["currency"]
+        give = self.change_currency.currentData()
+        self.change_note.setVisible(excess is not None)
+        self.change_currency.setVisible(excess is not None)
+        if excess is not None:
+            shown = excess
+            try:
+                shown = excess if give == ship else money.convert(excess, money.rate_for(ship, give, self.rate.text().strip()))
+                self.change_note.setText(f"More than the balance. Give back {money.format_money(shown, give)}.")
+            except (ValueError, ArithmeticError):
+                self.change_note.setText("More than the balance. Enter the rate to work out the change.")
+        other = self.currency.currentText() != ship or (excess is not None and give != ship)
         self.rate.setVisible(other)
         self.rate_label.setVisible(other)
 
     def run(self) -> None:
         amount = money.to_minor(self.amount.text())
-        other = self.currency.currentText() != self.shipment["currency"]
+        excess = self._excess()
+        give = self.change_currency.currentData() if excess is not None else None
+        other = self.currency.currentText() != self.shipment["currency"] or (give is not None and give != self.shipment["currency"])
         rate = self.rate.text().strip() if other else None
         result = payments.record_payment(self.ctx.db, self.user["id"], self.shipment["id"], amount, self.currency.currentText(), self.method.currentData(), self.reference.text(),
-                                         year=self.ctx.year(), usd_in_kes=rate)
+                                         year=self.ctx.year(), usd_in_kes=rate, give_change_in=give)
         if other:
             self.ctx.db.set_setting("last_usd_in_kes", rate)
         self.receipt_no = result["receipt_no"]
+        self.change = (result["change_minor"], result["change_currency"]) if result["change_minor"] else None
 
 
 class ReverseDialog(_Dialog):
@@ -102,7 +133,7 @@ class CarrierDialog(_Dialog):
         self.ctx, self.user, self.shipment = ctx, user, shipment
         self.carrier = QComboBox()
         self.carrier.setEditable(True)
-        self.carrier.addItems([""] + CARRIERS)
+        self.carrier.addItems([""] + reference.carriers(ctx.db))
         self.carrier.setCurrentText(shipment["carrier"])
         self.service = QLineEdit(shipment["carrier_service"])
         self.service.setPlaceholderText("Service, for example Express")

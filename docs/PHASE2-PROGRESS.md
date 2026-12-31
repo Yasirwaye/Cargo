@@ -25,15 +25,26 @@ Branch `phase2`. 117 tests pass on the Mac; CI on Windows and Linux runs them on
 | Refused changes are shown | A red "N change(s) refused" in the header and a list in Management with the reason; before this a refused change simply vanished from the screen |
 | Reinstalling a PC | The same machine can register again with a new one-time code from the SAME branch (a reinstall makes a new key); the old key stops working; a code from another company cannot take the machine over |
 
+## Added before Phase 3 (requested by the owner)
+
+| Item | What exists |
+|---|---|
+| Editable lists | Carriers, content categories (with their warnings), payment methods and packaging types are edited by a manager in Management > *Edit the lists...*. They are shared with every PC (and every branch of the company). Items are hidden, never deleted, so old shipments still show them. Until the first edit the built-in defaults are shown; two PCs adding the same item make one row, and a stale PC cannot undo a hide. |
+| Cash-exchange record | Overpaying no longer refuses: the payment screen works out the change and a separate, never-edited record is kept (change given, in either currency, with the rate). The shipment's balance is exact afterwards. A payment that had change cannot be reversed. Currency swaps (cash received in one currency, paid out in the other, rate worked out and stored) are recorded by a manager or accountant. The phone viewer's "today" totals include the exchanges. |
+| Manifests and handover | New **Dispatch** tab: one manifest per carrier; add packed shipments (whole shipments, all their packages); seal; count the parcels and hand over (the count must match; who took them is recorded); a manager can re-open a sealed manifest. Numbers `MAN-NBO-2027-000001` work offline like shipment numbers. MANIFESTED and HANDED_TO_CARRIER can no longer be set by hand. Two PCs cannot put the same parcel on two manifests (the server refuses the second and the PC is corrected). |
+| Lock after handover | Carrier, tracking, weights, sizes and new packages are frozen once a shipment is on a sealed manifest, and locked after handover. The server refuses these changes too. A manager can unlock (a reason is required, and it is kept) and lock again. |
+| Management page scrolls | It had grown past one screen. |
+
+All of it is covered by `tests/test_phase2b.py` (18, real Worker, two PCs) and `tests/test_phase2b_screens.py` (5, screenshots), and was run against the deployed test server (`tools/cloud_measure.py --smoke`). How to run everything: `docs/TESTING.md`.
+
 ## Not yet built in Phase 2 (carry-over)
 
 | Item | Note |
 |---|---|
-| Editing the lists (carriers, categories, payment methods) | Fixed defaults for the pilot; admin screens in Phase 5. |
-| Cash exchange record (change given in the other currency) | Belongs with day closing (Phase 4). |
 | Duplicate-customer review items | A duplicate number is warned about when typing; the server does not create review items for it. |
-| Locking a shipment's sensitive details after handover | Needs manifests (Phase 4). |
-| Printing (receipt, label, A4 note) | Phase 3 |
+| Printing (receipt, label, A4 note, manifest sheet) | Phase 3 |
+| Day closing per currency, including the cash exchanges | Phase 4 (the data it needs is now recorded) |
+| Currency swaps for the accountant | Available on the Balances tab; the Reports tab (Phase 5) will list them |
 
 ## Findings made while building it
 

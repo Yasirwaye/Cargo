@@ -1,9 +1,9 @@
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QComboBox, QLineEdit, QScrollArea, QSplitter, QVBoxLayout, QWidget
 
-from database.queries import shipments
+from database.queries import manifests, reference, shipments
 from database.queries.permissions import NotAllowed
-from database.queries.reference import PAYMENT_METHODS
+from ui.dialogs.manifest_dialogs import UnlockDialog
 from ui.dialogs.shipment_dialogs import CarrierDialog, ChargeDialog, PackageDialog, PaymentDialog, ReverseDialog
 from ui.styles.theme_engine import show_error, show_info
 from ui.tabs.common import STATUS_NAMES, fill_table, fit_height, make_table, money, selected_id, when
@@ -85,6 +85,18 @@ class ShipmentsTab(QWidget):
         r, snd = s["recipient"], s["sender"]
         box.addWidget(label(f"From: {snd.get('name', '')}  {snd.get('phone', '')}\nTo: {r.get('name', '')}  {r.get('phone', '')}\n{r.get('address', '')}  {r.get('city', '')}, {r.get('country', '')}", "itemName"))
         box.addWidget(label(f"Contents: {s['contents_category'] or '-'}   Carrier: {s['carrier'] or 'not booked yet'} {s['carrier_service']}   Tracking: {s['tracking_no'] or '-'}", "caption"))
+        if s["locked_at"]:
+            locked = label(f"LOCKED since the handover to the carrier ({when(s['locked_at'])}). Carrier, tracking, weights and sizes cannot be changed.", "hint")
+            locked.setWordWrap(True)
+            box.addWidget(locked)
+            if role in ("owner", "manager"):
+                box.addLayout(row(button("Unlock (manager)...", self.unlock, "quiet"), 1))
+        elif s["frozen"]:
+            frozen_note = label("On a manifest: carrier, tracking, weights and sizes are frozen until it is handed over or the manifest is re-opened.", "hint")
+            frozen_note.setWordWrap(True)
+            box.addWidget(frozen_note)
+        elif s["derived_status"] in ("HANDED_TO_CARRIER", "IN_TRANSIT", "DELIVERED") and role in ("owner", "manager"):
+            box.addLayout(row(button("Lock again", self.lock_again, "quiet"), 1))
         self.notes = QLineEdit(s["notes"])
         self.notes.setPlaceholderText("Notes about this shipment")
         box.addLayout(row(self.notes, button("Save notes", self.save_notes, "quiet")))
@@ -100,7 +112,12 @@ class ShipmentsTab(QWidget):
         for r_, pid in enumerate(fill_ids):
             table.item(r_, 0).setData(Qt.ItemDataRole.UserRole, pid)
         box.addWidget(table)
+        frozen = [] if not s["frozen"] else ["frozen"]
         box.addLayout(row(button("Add package", self.add_package, "quiet"), button("Edit selected package", self.edit_package, "quiet"), 1))
+        if frozen:
+            for widget in frame.findChildren(QWidget):
+                if widget.objectName() == "quiet":
+                    widget.setEnabled(False)
         self.detail_layout.addWidget(frame)
 
         frame, box = panel(f"Money   ({s['currency']})")
@@ -109,10 +126,13 @@ class ShipmentsTab(QWidget):
         box.addWidget(label(f"Billed {money(t['billed_minor'], t['currency'])}   Paid {money(t['paid_minor'], t['currency'])}   Balance {money(t['balance_minor'], t['currency'])}", "amount"))
         self.pay_table = make_table(["Date", "Type", "Amount", "Paid by", "Receipt", "Rate used"])
         fill_table(self.pay_table, [[when(p["created_at"])[:11], "Reversal" if p["entry_type"] == "reversal" else ("Payment (reversed)" if p["reversed"] else "Payment"), money(p["amount_minor"], p["currency"]),
-                                     PAYMENT_METHODS.get(p["method"], p["method"]), p["receipt_no"] or "", p["rate_to_shipment_ccy"] if p["rate_to_shipment_ccy"] not in (None, "1") else ""] for p in s["payments"]],
+                                     reference.payment_label(self.ctx.db, p["method"]), p["receipt_no"] or "", p["rate_to_shipment_ccy"] if p["rate_to_shipment_ccy"] not in (None, "1") else ""] for p in s["payments"]],
                    right_aligned=(2,), ids=[p["id"] for p in s["payments"]])
         fit_height(self.pay_table, len(s["payments"]))
         box.addWidget(self.pay_table)
+        for x in s["exchanges"]:
+            if x["kind"] == "change_given":
+                box.addWidget(label(f"Change given back: {money(x['to_amount_minor'], x['to_currency'])}  ({when(x['created_at'])[:11]})", "caption"))
         actions = [button("Add payment", self.add_payment, "secondary"), button("Add charge", self.add_charge, "quiet")]
         if role in ("owner", "manager", "accountant"):
             actions.append(button("Reverse selected payment", self.reverse_payment, "quiet"))
@@ -131,7 +151,9 @@ class ShipmentsTab(QWidget):
         self.step_note.setPlaceholderText("Note (optional)")
         if self.next.count():
             box.addLayout(row(self.next, self.step_note, button("Record this step", self.record_step, "secondary")))
-        box.addLayout(row(button("Carrier and tracking number...", self.edit_carrier, "quiet"), 1))
+        carrier_button = button("Carrier and tracking number...", self.edit_carrier, "quiet")
+        carrier_button.setEnabled(not s["frozen"])
+        box.addLayout(row(carrier_button, 1))
         self.detail_layout.addWidget(frame)
         self.detail_layout.addStretch()
         for widget in self.detail.findChildren(QWidget):
@@ -145,7 +167,8 @@ class ShipmentsTab(QWidget):
     def add_payment(self) -> None:
         dialog = PaymentDialog(self.ctx, self.window.user, self.shown, self)
         if dialog.exec():
-            show_info(self, "Payment saved", f"Receipt {dialog.receipt_no}")
+            change = f"\n\nGIVE BACK {money(*dialog.change)}" if dialog.change else ""
+            show_info(self, "Payment saved", f"Receipt {dialog.receipt_no}{change}")
             self._done()
 
     def add_package(self) -> None:
@@ -186,6 +209,18 @@ class ShipmentsTab(QWidget):
             shipments.add_event(self.ctx.db, self.window.user["id"], self.shown["id"], self.next.currentData(), self.step_note.text())
         except (ValueError, NotAllowed) as error:
             show_error(self, "Record this step", str(error))
+            return
+        self._done()
+
+    def unlock(self) -> None:
+        if UnlockDialog(self.ctx, self.window.user, self.shown, self).exec():
+            self._done()
+
+    def lock_again(self) -> None:
+        try:
+            manifests.set_lock(self.ctx.db, self.window.user["id"], self.shown["id"], True)
+        except (ValueError, NotAllowed) as error:
+            show_error(self, "Lock", str(error))
             return
         self._done()
 

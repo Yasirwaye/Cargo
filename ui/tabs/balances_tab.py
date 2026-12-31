@@ -1,6 +1,7 @@
 from PySide6.QtWidgets import QWidget
 
 from database.queries import shipments
+from ui.dialogs.list_dialogs import SwapDialog
 from ui.tabs.common import STATUS_NAMES, fill_table, make_table, money, selected_id, when
 from ui.widgets import button, label, page_layout, panel, row
 
@@ -18,9 +19,17 @@ class BalancesTab(QWidget):
         layout.addWidget(frame)
         self.table = make_table(["Reference", "Customer", "Status", "Currency", "Billed", "Paid", "Owed", "Date"], [170, 160, 100, 70, 110, 110, 110, 110])
         layout.addWidget(self.table)
-        layout.addLayout(row(button("Open shipment", self.open, "secondary"), 1))
+        swap = button("Record a currency swap...", self.swap, "quiet")
+        swap.setVisible((window.user or {}).get("role") in ("owner", "manager", "accountant") if getattr(window, "user", None) else False)
+        self.swap_button = swap
+        layout.addLayout(row(button("Open shipment", self.open, "secondary"), swap, 1))
+
+    def swap(self) -> None:
+        if SwapDialog(self.ctx, self.window.user, self).exec():
+            self.window.data_changed()
 
     def refresh(self) -> None:
+        self.swap_button.setVisible((self.window.user or {}).get("role") in ("owner", "manager", "accountant"))
         report = shipments.outstanding(self.ctx.db)
         parts = [f"{code}: {money(v['owed_minor'], code)} on {v['count']} shipment(s)" for code, v in sorted(report["by_currency"].items())]
         self.totals.setText("     ".join(parts) if parts else "Nothing is owed.")

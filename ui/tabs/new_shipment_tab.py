@@ -2,9 +2,8 @@ from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QCheckBox, QComboBox, QDoubleSpinBox, QGridLayout, QLineEdit, QListWidget, QPlainTextEdit, QScrollArea, QTableWidget, QWidget
 
 import config
-from database.queries import customers, money, payments, rates, shipments
+from database.queries import customers, money, payments, rates, reference, shipments
 from database.queries.permissions import NotAllowed
-from database.queries.reference import CARRIERS, CONTENT_CATEGORIES, PAYMENT_METHODS
 from ui.styles.theme_engine import show_info
 from ui.tabs.common import COUNTRIES
 from ui.widgets import button, label, page_layout, panel, row
@@ -77,15 +76,13 @@ class NewShipmentTab(QWidget):
 
         # --- contents and carrier ---
         frame, box = panel("4. Contents and carrier")
+        self.categories = {}
         self.category = QComboBox()
-        self.category.addItem("")
-        self.category.addItems(CONTENT_CATEGORIES)
         self.category.currentTextChanged.connect(self.category_warning)
         self.warning = label("", "hint")
         self.warning.setWordWrap(True)
         self.carrier = QComboBox()
         self.carrier.setEditable(True)
-        self.carrier.addItems([""] + CARRIERS)
         self.tracking = QLineEdit()
         self.tracking.setPlaceholderText("Tracking number (when booked)")
         self.notes = QPlainTextEdit()
@@ -120,8 +117,6 @@ class NewShipmentTab(QWidget):
         for code in config.CURRENCIES:
             self.pay_currency.addItem(code)
         self.pay_method = QComboBox()
-        for key, name in PAYMENT_METHODS.items():
-            self.pay_method.addItem(name, key)
         self.pay_ref = QLineEdit()
         self.pay_ref.setPlaceholderText("Reference (M-Pesa code, ...)")
         self.pay_rate = QLineEdit(rates.current(ctx.db).get("rate", ctx.db.get_setting("last_usd_in_kes")))
@@ -136,6 +131,7 @@ class NewShipmentTab(QWidget):
         self.message.setWordWrap(True)
         outer.addWidget(self.message)
         outer.addLayout(row(button("Save shipment", self.save, "primary"), button("Clear", self.clear, "quiet"), 1))
+        self.load_lists()
         self.refresh_total()
 
     # ---- customer --------------------------------------------------------------------------------------------
@@ -205,7 +201,22 @@ class NewShipmentTab(QWidget):
             self.pay_currency.setCurrentText(self.currency.currentText())
 
     def category_warning(self, name: str) -> None:
-        self.warning.setText(CONTENT_CATEGORIES.get(name, ""))
+        self.warning.setText(self.categories.get(name, ""))
+
+    def load_lists(self) -> None:
+        """Carriers, categories and payment methods are the managers' editable lists (kept as they are when the page is refreshed)."""
+        self.categories = reference.categories(self.ctx.db)
+        for box, entries in ((self.category, [("", None)] + [(n, n) for n in self.categories]), (self.carrier, [("", None)] + [(n, n) for n in reference.carriers(self.ctx.db)]),
+                             (self.pay_method, [(n, c) for c, n in reference.payment_methods(self.ctx.db).items()])):
+            keep_text, keep_data = box.currentText(), box.currentData()
+            box.blockSignals(True)
+            box.clear()
+            for text, data in entries:
+                box.addItem(text, data)
+            index = box.findData(keep_data) if keep_data is not None else box.findText(keep_text)
+            box.setCurrentIndex(index if index >= 0 else 0)
+            box.blockSignals(False)
+        self.category_warning(self.category.currentText())
 
     # ---- saving ----------------------------------------------------------------------------------------------
     def save(self) -> bool:
@@ -260,6 +271,7 @@ class NewShipmentTab(QWidget):
         self.refresh_weights()
 
     def refresh(self) -> None:
+        self.load_lists()
         current = rates.current(self.ctx.db)
         self.rate_note.setText(rates.describe(self.ctx.db))
         if current and not self.pay_rate.hasFocus():

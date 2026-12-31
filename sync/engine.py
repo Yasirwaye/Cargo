@@ -72,6 +72,8 @@ class SyncEngine:
                         conn.execute("INSERT OR IGNORE INTO reconcile_queue (tbl, row_id) VALUES (?, ?)", (sent["table"], sent["id"]))
                         if sent["table"] != "shipments" and sent["data"].get("shipment_id"):
                             conn.execute("INSERT OR IGNORE INTO reconcile_queue (tbl, row_id) VALUES ('shipments', ?)", (sent["data"]["shipment_id"],))
+                        if sent["op"].startswith("manifest."):
+                            self._queue_manifest_rows(conn, sent)
                     conn.execute("UPDATE outbox SET state = ?, result = ? WHERE mutation_id = ?",
                                  ("rejected" if status == "rejected" else "done", json.dumps(result), result["mutation_id"]))
                     if status == "rejected":
@@ -81,6 +83,25 @@ class SyncEngine:
             report.sent += len(rows)
             if retry:
                 raise Offline("The server asked for some changes to be sent again in a moment.")
+
+    @staticmethod
+    def _queue_manifest_rows(conn, sent: dict) -> None:
+        """A refused manifest step changed several rows on this PC (the manifest, its items, the shipments and their events): fetch the server's version of all of them."""
+        data = sent["data"]
+        queue = lambda table, row_id: conn.execute("INSERT OR IGNORE INTO reconcile_queue (tbl, row_id) VALUES (?, ?)", (table, row_id))
+        manifest_id = data.get("manifest_id") or (sent["id"] if sent["table"] == "manifests" else None)
+        if manifest_id:
+            queue("manifests", manifest_id)
+            for r in conn.execute("SELECT id FROM manifest_items WHERE manifest_id = ?", (manifest_id,)).fetchall():
+                queue("manifest_items", r["id"])
+        for item in data.get("items", []):
+            queue("manifest_items", item["id"])
+        for shipment_id in list(data.get("shipment_ids", [])) + ([data["shipment_id"]] if data.get("shipment_id") else []):
+            queue("shipments", shipment_id)
+        for event_id in (data.get("event_ids") or {}).values():
+            queue("shipment_events", event_id)
+        if data.get("handover_id"):
+            queue("handovers", data["handover_id"])
 
     # ---- reconcile: the server's version of rows whose change was refused, held or flagged ----------------------
     def reconcile(self) -> int:
@@ -140,7 +161,7 @@ class SyncEngine:
 
     # ---- one cycle --------------------------------------------------------------------------------------------
     def sync(self, year: int, **options) -> SyncReport:
-        for scope in ("shipment", "receipt"):
+        for scope in ("shipment", "receipt", "manifest"):
             self.ensure_numbers(year, scope=scope)
         report = self.push(options.get("push_headers"))
         self.reconcile()

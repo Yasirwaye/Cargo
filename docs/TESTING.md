@@ -1,0 +1,64 @@
+# Testing what has been built so far (from the terminal)
+
+Everything below is run on your Mac from the project folder. Nothing here touches Windows; the Windows `.exe` check comes at the end from the GitHub Actions installer.
+
+```bash
+cd ~/labuuh_cargo
+source .venv/bin/activate
+```
+
+## 1. The automated tests
+
+| What | Command | Takes | Should end with |
+|---|---|---|---|
+| Everything in the app (sync, money, shipments, manifests, screens, licence, owner dashboard) | `QT_QPA_PLATFORM=offscreen python -m unittest discover -s tests -t . -v` | ~2 min | `OK` (about 140 tests) |
+| Only the newest work: lists, cash exchange, manifests, lock | `QT_QPA_PLATFORM=offscreen python -m unittest tests.test_phase2b tests.test_phase2b_screens -v` | ~20 s | `OK` (23 tests) |
+| The Phase 0 prototype | `python -m unittest discover -s phase0 -t . -p "test_*.py"` | ~1 min | `OK` (53 tests) |
+| The local database and the cloud database have the same shape | `python tools/build_cloud_schema.py --check` | 1 s | no output, exit 0 |
+| The packaged program starts (what the installer build runs) | `python app.py --selftest` | 3 s | one line of JSON with `"selftest": "ok"` |
+
+The tests start the real Worker on your computer (a throw-away database each time) and use real signed requests, so they are not mocks. Screenshots of every screen are saved in `tests/_work/screens/`.
+
+## 2. Try the real app: two computers on one laptop
+
+```bash
+python tools/demo.py
+```
+
+This starts a local server, makes a demo company ("Demo Cargo Ltd", Nairobi) with five staff, adds four sample shipments, and opens **two app windows**, each pretending to be a different computer at the same branch. Close both windows to finish; everything is deleted.
+
+* First sign-in of each person asks them to choose a PIN (easy ones such as 1234 or 0000 are refused, use something like 7391).
+* Staff: Demo Owner, Demo Manager, Demo Counter, Demo Warehouse, Demo Accountant.
+* `python tools/demo.py --pcs 3` opens three windows; `--empty` skips the sample shipments.
+* Changes appear in the other window within a minute, or press **Sync now** in Management (managers only) / wait for the header to say "Synced".
+
+### A 15-minute tour
+
+1. **Lists** (window 1, sign in as *Demo Manager*): Management > *Edit the lists...* > add carrier "TNT", hide "DPD", add a content category "Furniture" with the warning "Check the size limits". In window 2 (as *Demo Counter*) open New Shipment: TNT is offered, DPD is not, and choosing Furniture shows the warning. A counter has no Management tab, so cannot edit the lists.
+2. **Change given back** (window 2, Counter): Shipments > open the first shipment (KES 4,500 owed) > *Add payment* > type 5000. The box says "More than the balance. Give back KES 500.00." Save: the balance is 0 and the shipment shows "Change given back: KES 500.00". Then try a second shipment in dollars: the rate is 129.5, so USD 40 (KES 5,180) against KES 4,500 gives back KES 680.00; pick "Give the change in USD" to hand back dollars instead (USD 5.25).
+3. **Currency swap** (window 1, Manager): Management > *Record a currency swap...* > received USD 100, paid out KES 12,950. The rate (129.50) is worked out and listed under *Cash exchanges*. Sign in as the Counter and you will not find the button (the Accountant does, on the Balances tab).
+4. **Manifest and handover** (window 1, *Demo Warehouse*): Dispatch > *New manifest...* > DHL > select it > *Add to manifest* (the two packed DHL shipments are offered; the Aramex one is not, because a manifest is for one carrier) > *Seal the manifest*. Both shipments now say "On manifest" and their carrier/weights are frozen. In window 2 the same manifest appears. *Hand over to the carrier...*: type 5 parcels counted and you are told the count does not match; type 2 and a driver name and it is recorded.
+5. **The lock** (either window, open a handed-over shipment): a "LOCKED since the handover" notice, and the carrier and package buttons are greyed out. As *Demo Manager*: *Unlock (manager)...* asks for a reason; then the carrier can be corrected, and *Lock again* locks it.
+6. **Two computers disagree**: make two draft DHL manifests (one in each window), add the same shipment to each before either window has synced. The second one to reach the server is refused, *Management* lists why under "Changes that could not be saved", and that window's manifest is put back to the server's version.
+
+## 3. Check the deployed test server (internet needed)
+
+```bash
+python tools/cloud_measure.py https://labuuh-cargo-test.yasirwaye.workers.dev --smoke
+```
+
+Makes a throw-away company on the real Cloudflare test server, runs a lists/payment-with-change/manifest/handover/lock scenario between two PCs, prints `PASS`/`FAIL` lines, and deletes the company afterwards. If your network resets a connection, wait a minute and run it again.
+
+## 4. The app against the deployed test server
+
+```bash
+python app.py
+```
+
+Uses `https://labuuh-cargo-test.yasirwaye.workers.dev` and your own data folder `~/.labuuh_cargo`. The test company's one-time enrolment code is in your notes (it is not stored in this repository). To run a second copy on the same Mac use a separate folder: `LBC_DATA_DIR=/tmp/pc2 LBC_MACHINE_ID=LBC-PC-ABCD-0002 python app.py`.
+
+## 5. When something fails
+
+* `tests/_work/screens/*.png` show what each screen looked like.
+* A test that cannot start the Worker usually means an old one is still running: `pkill -f workerd` and try again.
+* The app's own log is in `~/.labuuh_cargo/app.log` (or the `LBC_DATA_DIR` you used).

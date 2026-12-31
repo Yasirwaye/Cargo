@@ -1,13 +1,15 @@
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtWidgets import QComboBox, QFileDialog, QLineEdit, QWidget
+from PySide6.QtWidgets import QComboBox, QFileDialog, QLineEdit, QScrollArea, QVBoxLayout, QWidget
 
 import config
-from database.queries import rates
+from database.queries import payments, rates
 from database.queries.permissions import NotAllowed
 from sync import problems
+from ui.dialogs.list_dialogs import ListsDialog, SwapDialog
 from ui.styles.theme_engine import show_error, show_info
+from ui.tabs.common import money, when
 from ui.widgets import button, colour, label, page_layout, panel, row
 
 
@@ -15,7 +17,15 @@ class ManagementTab(QWidget):
     def __init__(self, ctx, window):
         super().__init__()
         self.ctx, self.window = ctx, window
-        layout = page_layout(self)
+        outer = QVBoxLayout(self)                      # the page has grown past one screen: it scrolls
+        outer.setContentsMargins(0, 0, 0, 0)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        body = QWidget()
+        scroll.setWidget(body)
+        outer.addWidget(scroll)
+        layout = page_layout(body)
         frame, inner = panel("This computer")
         self.facts = label("", "itemName")
         self.facts.setWordWrap(True)
@@ -54,6 +64,18 @@ class ManagementTab(QWidget):
         inner.addWidget(label("Every computer uses this rate when a customer pays in the other currency. Set it each morning.", "caption"))
         layout.addWidget(self.rate_frame)
 
+        self.lists_frame, inner = panel("Lists staff choose from")
+        inner.addWidget(label("Carriers, content categories (with their warnings), payment methods and packaging types. Changes reach every computer.", "caption"))
+        inner.addLayout(row(button("Edit the lists...", self.edit_lists, "secondary"), 1))
+        layout.addWidget(self.lists_frame)
+
+        self.swap_frame, inner = panel("Cash exchanges")
+        self.swap_text = label("", "caption")
+        self.swap_text.setWordWrap(True)
+        inner.addWidget(self.swap_text)
+        inner.addLayout(row(button("Record a currency swap...", self.record_swap, "secondary"), 1))
+        layout.addWidget(self.swap_frame)
+
         self.staff_frame, inner = panel("Staff")
         self.staff = QComboBox()
         inner.addWidget(label("Give a staff member a temporary PIN. They must choose their own at the next sign-in.", "caption"))
@@ -79,10 +101,24 @@ class ManagementTab(QWidget):
         self.rate_frame.setVisible(user.get("role") in ("owner", "manager", "accountant"))
         manager = user.get("role") in ("owner", "manager")
         self.staff_frame.setVisible(manager)
+        self.lists_frame.setVisible(manager)
+        recent = payments.list_exchanges(ctx.db, 5)
+        self.swap_text.setText("Cash that moved outside a payment: change handed back and swaps between KES and USD.\n" +
+                               ("\n".join(f"{when(x['created_at'])[:11]}  {'Swap' if x['kind'] == 'currency_swap' else 'Change'}: received {money(x['from_amount_minor'], x['from_currency'])}, "
+                                          f"paid out {money(x['to_amount_minor'], x['to_currency'])}" + (f"  (rate {x['rate']})" if x["kind"] == "currency_swap" else f"  ({x['shipment_ref'] or ''})") for x in recent)
+                                if recent else "None yet."))
         self.staff.clear()
         for person in ctx.accounts.users():
             if person["id"] != user.get("id") and (user.get("role") == "owner" or person["role"] != "owner"):
                 self.staff.addItem(f"{person['name']} ({person['role']})", person["id"])
+
+    def edit_lists(self) -> None:
+        ListsDialog(self.ctx, self.window.user, self).exec()
+        self.window.data_changed()
+
+    def record_swap(self) -> None:
+        if SwapDialog(self.ctx, self.window.user, self).exec():
+            self.window.data_changed()
 
     def clear_refused(self) -> None:
         problems.clear(self.ctx.db)

@@ -105,7 +105,8 @@ class Pc:
                     for f in fields if f in RULES["field_classes"]["shipment_packages"]["B"]}
             for field, value in fields.items():
                 conn.execute(f"UPDATE shipment_packages SET {field} = ? WHERE id = ?", (value, pid))
-            outbox.queue(conn, "package.upsert", "shipment_packages", pid, fields, user or self.user, base)
+            owner = conn.execute("SELECT shipment_id FROM shipment_packages WHERE id = ?", (pid,)).fetchone()[0]
+            outbox.queue(conn, "package.upsert", "shipment_packages", pid, {"shipment_id": owner, **fields}, user or self.user, base)
 
     def add_charge(self, sid: str, kind: str, amount_minor: int, currency: str = "KES", user: str = None) -> str:
         cid, stamp = str(uuid.uuid4()), outbox.now_iso()

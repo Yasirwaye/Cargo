@@ -12,7 +12,8 @@
     "EXCEPTION": ["IN_TRANSIT", "DELIVERED", "RETURNED", "CLOSED_LOST"],
     "DELIVERED": [], "CANCELLED": [], "RETURNED": [], "CLOSED_LOST": []
   },
-  "synced_tables": ["branches", "users", "customers", "shipments", "shipment_packages", "shipment_charges", "payments", "shipment_events", "review_items", "exchange_rates"],
+  "synced_tables": ["branches", "users", "customers", "shipments", "shipment_packages", "shipment_charges", "payments", "shipment_events", "review_items", "exchange_rates", "reference_items", "cash_exchanges", "manifests", "manifest_items", "handovers"],
+  "tenant_wide_tables": ["reference_items", "exchange_rates"],
   "field_classes": {
     "customers": { "A": ["name", "phone", "phone_normalized", "email", "residence", "notes"], "B": [] },
     "shipments": { "A": ["notes", "packaging_notes", "contents_category", "sender_snapshot", "recipient_snapshot"],
@@ -30,6 +31,16 @@
     "user.upsert": ["owner", "manager"],
     "review.resolve": ["owner", "manager"],
     "rate.set": ["owner", "manager", "accountant"],
+    "reference.upsert": ["owner", "manager"],
+    "cash.exchange": ["owner", "manager", "counter", "accountant"],
+    "manifest.create": ["owner", "manager", "counter", "warehouse"],
+    "manifest.add": ["owner", "manager", "counter", "warehouse"],
+    "manifest.remove": ["owner", "manager", "counter", "warehouse"],
+    "manifest.seal": ["owner", "manager", "counter", "warehouse"],
+    "manifest.dispatch": ["owner", "manager", "counter", "warehouse"],
+    "manifest.cancel": ["owner", "manager", "counter", "warehouse"],
+    "manifest.reopen": ["owner", "manager"],
+    "shipment.lock": ["owner", "manager"],
     "user.set_pin": ["owner", "manager", "counter", "warehouse", "accountant"]
   },
   "tabs": {
@@ -40,6 +51,9 @@
     "accountant": ["balances", "reports"]
   },
   "reversal_roles": ["owner", "manager", "accountant"],
+  "swap_roles": ["owner", "manager", "accountant"],
+  "manual_event_blocked": ["MANIFESTED", "HANDED_TO_CARRIER"],
+  "manifest_max_shipments": 40,
   "currencies": ["KES", "USD"],
   "duplicate_payment_minutes": 15,
   "max_mutations_per_push": 50,

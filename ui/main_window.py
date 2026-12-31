@@ -15,6 +15,7 @@ from ui.lock_notice import LockNotice
 from ui.styles.theme_engine import Palette, show_error, show_info
 from ui.tabs.balances_tab import BalancesTab
 from ui.tabs.customers_tab import CustomersTab
+from ui.tabs.dispatch_tab import DispatchTab
 from ui.tabs.management_tab import ManagementTab
 from ui.tabs.new_shipment_tab import NewShipmentTab
 from ui.tabs.placeholder import PlaceholderTab
@@ -25,7 +26,7 @@ from ui.widgets import button, colour, label
 TABS = {
     "new_shipment": ("New Shipment", NewShipmentTab), "shipments": ("Shipments", ShipmentsTab), "balances": ("Balances", BalancesTab),
     "customers": ("Customers", CustomersTab), "review": ("Review", ReviewTab),
-    "dispatch": ("Dispatch", "Phase 4", "Carrier manifests and handover."),
+    "dispatch": ("Dispatch", DispatchTab),
     "reports": ("Reports", "Phase 5", "Daily summary, shipments, revenue and cash by currency, balances, cash closing."),
 }
 

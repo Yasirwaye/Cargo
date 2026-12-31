@@ -21,6 +21,19 @@ def when(iso: str) -> str:
         return iso
 
 
+def clear_layout(layout) -> None:
+    """Remove everything from a layout, including widgets that sit inside nested row layouts (they would otherwise stay painted on screen)."""
+    while layout.count():
+        item = layout.takeAt(0)
+        widget = item.widget()
+        if widget:
+            widget.hide()
+            widget.setParent(None)
+            widget.deleteLater()
+        elif item.layout():
+            clear_layout(item.layout())
+
+
 def money(minor, currency) -> str:
     return format_money(int(minor or 0), currency)
 

@@ -60,16 +60,17 @@ export async function viewer(env, request, url) {
     if (!shipment.results.length) return json(404, { message: "Not found" });
     const ship = shipment.results[0];
     const billed = charges.results.reduce((n, c) => n + c.amount_minor, 0);
-    const paid = (await env.DB.prepare("SELECT COALESCE(SUM(CASE WHEN entry_type = 'payment' THEN COALESCE(amount_in_shipment_ccy_minor, amount_minor) ELSE -COALESCE(amount_in_shipment_ccy_minor, amount_minor) END), 0) AS paid FROM payments WHERE shipment_id = ?1").bind(id).first()).paid;
+    const paid = (await env.DB.prepare("SELECT COALESCE(SUM(CASE WHEN entry_type = 'payment' THEN COALESCE(amount_in_shipment_ccy_minor, amount_minor) ELSE -COALESCE(amount_in_shipment_ccy_minor, amount_minor) END), 0) - (SELECT COALESCE(SUM(applied_in_shipment_ccy_minor), 0) FROM cash_exchanges WHERE shipment_id = ?1 AND kind = 'change_given') AS paid FROM payments WHERE shipment_id = ?1").bind(id).first()).paid;
     return json(200, { shipment: { ref: ship.ref, status: ship.derived_status, currency: ship.currency, customer: ship.customer_name, phone: ship.customer_phone, carrier: ship.carrier, tracking_no: ship.tracking_no },
       packages: packages.results, charges: charges.results, payments: payments.results, events: events.results, totals: { currency: ship.currency, billed_minor: billed, paid_minor: paid, balance_minor: billed - paid } });
   }
   if (url.pathname === "/api/v1/view/today") {                                  // always grouped by currency, never added together
     const since = startOfTodayUtc();
-    const [received, created] = await env.DB.batch([
+    const [received, created, exchanges] = await env.DB.batch([
       env.DB.prepare("SELECT currency, method, SUM(CASE WHEN entry_type = 'payment' THEN amount_minor ELSE -amount_minor END) AS total_minor, count(*) AS entries FROM payments WHERE tenant_id = ?1 AND branch_id = ?2 AND created_at >= ?3 GROUP BY currency, method").bind(...scope, since),
-      env.DB.prepare("SELECT count(*) AS n FROM shipments WHERE tenant_id = ?1 AND branch_id = ?2 AND created_at >= ?3").bind(...scope, since)]);
-    return json(200, { date: nairobiToday(), payments_by_currency: received.results, shipments_created: created.results[0].n });
+      env.DB.prepare("SELECT count(*) AS n FROM shipments WHERE tenant_id = ?1 AND branch_id = ?2 AND created_at >= ?3").bind(...scope, since),
+      env.DB.prepare("SELECT kind, from_currency, to_currency, SUM(from_amount_minor) AS from_minor, SUM(to_amount_minor) AS to_minor, count(*) AS entries FROM cash_exchanges WHERE tenant_id = ?1 AND branch_id = ?2 AND created_at >= ?3 GROUP BY kind, from_currency, to_currency").bind(...scope, since)]);
+    return json(200, { date: nairobiToday(), payments_by_currency: received.results, shipments_created: created.results[0].n, cash_exchanges: exchanges.results });
   }
   if (url.pathname === "/api/v1/view/health") {
     const { results } = await env.DB.prepare("SELECT label, device_id, app_version, last_sync_at, status FROM devices WHERE tenant_id = ?1 AND branch_id = ?2").bind(...scope).all();

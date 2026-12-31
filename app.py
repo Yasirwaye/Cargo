@@ -1,5 +1,6 @@
 """Application entry point. Run with: python app.py"""
 import logging
+import os
 import sys
 from logging.handlers import RotatingFileHandler
 
@@ -72,8 +73,10 @@ def main() -> int:
     setup_logging()
     apply_theme(app)
     try:
-        ctx = AppContext(config.APP_DATA_DIR)
+        ctx = AppContext(config.APP_DATA_DIR, machine_id=os.environ.get("LBC_MACHINE_ID") or None)       # LBC_MACHINE_ID: lets one laptop run several test "computers" (tools/demo.py)
         problems = ctx.startup_checks()
+        if not ctx.enrolled and os.environ.get("LBC_ENROL_CODE"):                                      # test aid only: skips typing the one-time code
+            ctx.enroll(config.SERVER_URL, os.environ["LBC_ENROL_CODE"])
     except Exception as exc:  # noqa: BLE001
         logger.critical("Startup failed", exc_info=True)
         QMessageBox.critical(None, f"{config.APP_NAME} could not start", f"{exc}\n\nDetails were saved to:\n{config.LOG_PATH}")

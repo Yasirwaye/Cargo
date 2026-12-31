@@ -33,11 +33,16 @@ LOG = []
 def admin(method, path, body=None):
     req = urllib.request.Request(BASE + "/admin/api/" + path, method=method, data=json.dumps(body).encode() if body is not None else None,
                                  headers={"Authorization": f"Bearer {TOKEN}", "Content-Type": "application/json", "User-Agent": "LabuuhCargo/measure"})
-    try:
-        with urllib.request.urlopen(req, timeout=60) as r:
-            return json.loads(r.read() or b"{}")
-    except urllib.error.HTTPError as e:
-        raise SystemExit(f"{path}: {e.code} {e.read()[:200]}")
+    for attempt in range(4):
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                return json.loads(r.read() or b"{}")
+        except urllib.error.HTTPError as e:
+            raise SystemExit(f"{path}: {e.code} {e.read()[:200]}")
+        except urllib.error.URLError:                       # a dropped connection (seen from this network): try again, the calls are safe to repeat
+            if attempt == 3:
+                raise
+            time.sleep(2 * (attempt + 1))
 
 
 def timed(label, fn):
@@ -65,7 +70,7 @@ def read_tail(path):
 
 
 def purge():
-    tables = ["audit_log", "change_log", "shipment_events", "payments", "shipment_charges", "shipment_packages", "shipments", "customers", "review_items", "users", "enrolment_codes", "number_blocks", "exchange_rates"]
+    tables = ["audit_log", "change_log", "handovers", "manifest_items", "manifests", "cash_exchanges", "reference_items", "shipment_events", "payments", "shipment_charges", "shipment_packages", "shipments", "customers", "review_items", "users", "enrolment_codes", "number_blocks", "exchange_rates"]
     sql = [f"DELETE FROM licenses WHERE device_id IN (SELECT device_id FROM devices WHERE tenant_id = '{TENANT}');",
            f"DELETE FROM mutations WHERE device_id IN (SELECT device_id FROM devices WHERE tenant_id = '{TENANT}');"]
     sql += [f"DELETE FROM {t} WHERE tenant_id = '{TENANT}';" for t in tables]
@@ -108,6 +113,36 @@ def _smoke(Pc, admin):
     checks = {"the second PC received the shipment": s["ref"] == made["ref"], "the dollar payment was converted at the stored rate": s["totals"]["paid_minor"] == 64750,
               "the shared rate reached the second PC": rates.current(b.db).get("rate") == "129.5", "balance is the same on both PCs": shipments.get_shipment(a.db, made["id"])["totals"] == s["totals"],
               "both PCs hold identical data": a.digest() == b.digest(), "nothing refused": a.engine.pending() == 0 and b.engine.pending() == 0}
+    # --- editable lists, change given back, a manifest, the handover and the lock ---
+    from database.queries import manifests, reference
+    reference.add_item(a.db, ids["manager"], "carrier", "Smoke Express")
+    package = {"weight_g": 1500, "length_mm": 300, "width_mm": 200, "height_mm": 100, "description": "Books", "fragile": False}
+    second = shipments.create_shipment(a.db, ids["counter"], cid, {"name": "R2", "country": "Somalia"}, [package], [{"kind": "freight", "amount_minor": 100000}], "KES", year=2027,
+                                       carrier="Smoke Express", tracking_no="SMK-1")
+    for step in ("RECEIVED", "PACKED"):
+        shipments.add_event(a.db, ids["counter"], second["id"], step)
+    change = payments.record_payment(a.db, ids["counter"], second["id"], 150000, "KES", "cash", year=2027, give_change_in="KES")
+    manifest = manifests.create(a.db, ids["counter"], "Smoke Express", year=2027)
+    manifests.add_shipment(a.db, ids["counter"], manifest["id"], second["id"])
+    manifests.seal(a.db, ids["counter"], manifest["id"])
+    a.sync()
+    b.sync()
+    sealed_on_b = shipments.get_shipment(b.db, second["id"])["derived_status"] == "MANIFESTED"
+    manifests.dispatch(b.db, ids["counter"], manifest["id"], "Smoke driver", packages_counted=1)
+    b.sync()
+    a.sync()
+    handed = shipments.get_shipment(a.db, second["id"])
+    try:
+        shipments.update_fields(a.db, ids["manager"], second["id"], tracking_no="SNEAKY")
+        refused_locally = False
+    except ValueError:
+        refused_locally = True
+    checks.update({"a carrier added to the list reached the second PC": "Smoke Express" in reference.carriers(b.db),
+                   "change was worked out and cleared the balance": change["change_minor"] == 50000 and shipments.get_shipment(b.db, second["id"])["totals"]["balance_minor"] == 0,
+                   "the sealed manifest reached the second PC": sealed_on_b,
+                   "the handover reached the first PC and locked the shipment": handed["derived_status"] == "HANDED_TO_CARRIER" and bool(handed["locked_at"]),
+                   "a locked shipment cannot be edited": refused_locally,
+                   "both PCs hold identical data after the manifest": a.digest() == b.digest(), "nothing refused after the manifest": a.engine.pending() == 0 and b.engine.pending() == 0})
     for name, ok in checks.items():
         print(("PASS  " if ok else "FAIL  ") + name)
     if not all(checks.values()):

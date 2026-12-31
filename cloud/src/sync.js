@@ -62,10 +62,16 @@ async function loadContext(env, dev, list) {
   const mutationIds = ids((m) => m.mutation_id);
   const userIds = ids((m) => [m.user_id, m.op === "user.upsert" || m.op === "user.set_pin" ? m.id : null]);
   const customerIds = ids((m) => (m.op === "customer.upsert" ? m.id : null));
-  const shipmentIds = ids((m) => (m.op === "shipment.update" ? m.id : ["package.upsert", "charge.add", "payment.add", "event.add", "review.resolve"].includes(m.op) ? m.data?.shipment_id : null));
+  const shipmentIds = ids((m) => (["shipment.update", "shipment.lock"].includes(m.op) ? m.id
+    : ["package.upsert", "charge.add", "payment.add", "event.add", "review.resolve", "manifest.add", "manifest.remove"].includes(m.op) ? m.data?.shipment_id
+    : ["manifest.seal", "manifest.dispatch", "manifest.reopen"].includes(m.op) ? m.data?.shipment_ids : null));
   const refs = ids((m) => (m.op === "shipment.create" ? m.data?.ref : null));
+  const manifestIds = ids((m) => (["manifest.create", "manifest.seal", "manifest.dispatch", "manifest.cancel", "manifest.reopen"].includes(m.op) ? m.id : ["manifest.add", "manifest.remove"].includes(m.op) ? m.data?.manifest_id : null));
+  const manifestNos = ids((m) => (m.op === "manifest.create" ? m.data?.manifest_no : null));
+  const refItemIds = ids((m) => (m.op === "reference.upsert" ? m.id : null));
+  const refItemKeys = ids((m) => (m.op === "reference.upsert" ? `${m.data?.list_name}/${String(m.data?.code ?? "").trim()}` : null));
   const packageIds = ids((m) => (m.op === "package.upsert" ? m.id : null));
-  const reversedIds = ids((m) => (m.op === "payment.add" ? m.data?.reverses_payment_id : null));
+  const reversedIds = ids((m) => (m.op === "payment.add" ? m.data?.reverses_payment_id : m.op === "cash.exchange" ? m.data?.payment_id : null));
   const none = env.DB.prepare("SELECT 1 WHERE 0");
   const t = dev.tenant_id;
   const reviewIds = ids((m) => (m.op === "review.resolve" ? m.id : null));
@@ -73,7 +79,7 @@ async function loadContext(env, dev, list) {
   const entityAsks = list.filter((m) => m.op === "review.resolve" && ENTITY_TABLES.includes(m.data?.entity_table) && m.data?.entity_id)
     .map((m) => [m.data.entity_table, m.data.entity_id]);
   const entityQueries = entityAsks.map(([table, id]) => env.DB.prepare(`SELECT * FROM ${table} WHERE id = ? AND tenant_id = ?`).bind(id, t));
-  const [seen, users, customers, shipments, packages, blocks, recentPayments, reversed, reviews, ...entityRows] = await env.DB.batch([
+  const [seen, users, customers, shipments, packages, blocks, recentPayments, reversed, reviews, manifestRows, itemRows, refRows, ...entityRows] = await env.DB.batch([
     mutationIds.length ? env.DB.prepare(`SELECT mutation_id, result FROM mutations WHERE mutation_id IN (${placeholders(mutationIds.length)})`).bind(...mutationIds) : none,
     userIds.length ? env.DB.prepare(`SELECT * FROM users WHERE tenant_id = ? AND id IN (${placeholders(userIds.length)})`).bind(t, ...userIds) : none,
     customerIds.length ? env.DB.prepare(`SELECT * FROM customers WHERE tenant_id = ? AND id IN (${placeholders(customerIds.length)})`).bind(t, ...customerIds) : none,
@@ -81,13 +87,18 @@ async function loadContext(env, dev, list) {
       .bind(t, ...(shipmentIds.length ? shipmentIds : ["-"]), ...(refs.length ? refs : ["-"])) : none,
     packageIds.length + shipmentIds.length ? env.DB.prepare(`SELECT * FROM shipment_packages WHERE tenant_id = ? AND (id IN (${placeholders(packageIds.length || 1)}) OR shipment_id IN (${placeholders(shipmentIds.length || 1)}))`)
       .bind(t, ...(packageIds.length ? packageIds : ["-"]), ...(shipmentIds.length ? shipmentIds : ["-"])) : none,
-    refs.length ? env.DB.prepare("SELECT year, block_start, block_end FROM number_blocks WHERE scope = 'shipment' AND (device_id = ?1 OR device_id IN (SELECT device_id FROM devices WHERE tenant_id = ?2 AND branch_id = ?3 AND status = 'REVOKED'))")
+    refs.length + manifestNos.length ? env.DB.prepare("SELECT scope, year, block_start, block_end FROM number_blocks WHERE scope IN ('shipment', 'manifest') AND (device_id = ?1 OR device_id IN (SELECT device_id FROM devices WHERE tenant_id = ?2 AND branch_id = ?3 AND status = 'REVOKED'))")
       .bind(dev.device_id, dev.tenant_id, dev.branch_id) : none,
     shipmentIds.length ? env.DB.prepare(`SELECT shipment_id, amount_minor, currency, method FROM payments WHERE tenant_id = ? AND shipment_id IN (${placeholders(shipmentIds.length)}) AND entry_type = 'payment' AND created_at >= ?`)
       .bind(t, ...shipmentIds, new Date(Date.now() - rules.duplicate_payment_minutes * 60000).toISOString()) : none,
-    reversedIds.length ? env.DB.prepare(`SELECT p.id, p.shipment_id, p.amount_minor, p.currency, p.entry_type, (SELECT count(*) FROM payments r WHERE r.reverses_payment_id = p.id) AS reversals FROM payments p WHERE p.tenant_id = ? AND p.id IN (${placeholders(reversedIds.length)})`)
+    reversedIds.length ? env.DB.prepare(`SELECT p.id, p.shipment_id, p.amount_minor, p.currency, p.entry_type, (SELECT count(*) FROM payments r WHERE r.reverses_payment_id = p.id) AS reversals, COALESCE(p.amount_in_shipment_ccy_minor, p.amount_minor) AS converted, (SELECT COALESCE(SUM(c.applied_in_shipment_ccy_minor), 0) FROM cash_exchanges c WHERE c.payment_id = p.id AND c.kind = 'change_given') AS changed FROM payments p WHERE p.tenant_id = ? AND p.id IN (${placeholders(reversedIds.length)})`)
       .bind(t, ...reversedIds) : none,
     reviewIds.length ? env.DB.prepare(`SELECT * FROM review_items WHERE tenant_id = ? AND id IN (${placeholders(reviewIds.length)})`).bind(t, ...reviewIds) : none,
+    manifestIds.length + manifestNos.length ? env.DB.prepare(`SELECT * FROM manifests WHERE tenant_id = ? AND (id IN (${placeholders(manifestIds.length || 1)}) OR manifest_no IN (${placeholders(manifestNos.length || 1)}))`)
+      .bind(t, ...(manifestIds.length ? manifestIds : ["-"]), ...(manifestNos.length ? manifestNos : ["-"])) : none,
+    manifestIds.length + shipmentIds.length ? env.DB.prepare(`SELECT * FROM manifest_items WHERE tenant_id = ? AND (manifest_id IN (${placeholders(manifestIds.length || 1)}) OR shipment_id IN (${placeholders(shipmentIds.length || 1)}))`)
+      .bind(t, ...(manifestIds.length ? manifestIds : ["-"]), ...(shipmentIds.length ? shipmentIds : ["-"])) : none,
+    refItemIds.length ? env.DB.prepare(`SELECT * FROM reference_items WHERE tenant_id = ? AND (id IN (${placeholders(refItemIds.length)}) OR list_name || '/' || code IN (${placeholders(refItemKeys.length)}))`).bind(t, ...refItemIds, ...refItemKeys) : none,
     ...entityQueries,
   ]);
   const packagesByNo = new Set(packages.results.map((p) => `${p.shipment_id}#${p.package_no}`));
@@ -103,8 +114,29 @@ async function loadContext(env, dev, list) {
     payments: recentPayments.results,
     reversible: new Map(reversed.results.map((r) => [r.id, r])),
     reviews: new Map(reviews.results.map((r) => [r.id, r])),
+    manifests: new Map(manifestRows.results.map((r) => [r.id, r])),
+    manifestNos: new Set(manifestRows.results.map((r) => r.manifest_no)),
+    manifestItems: new Map(itemRows.results.map((r) => [r.id, r])),
+    refItems: new Map(refRows.results.map((r) => [r.id, r])),
+    refKeys: new Map(refRows.results.map((r) => [`${r.list_name}/${r.code}`, r])),
     entities: new Map(entityAsks.map(([table, id], i) => [`${table}:${id}`, entityRows[i].results[0]]).filter(([, row]) => row)),
   };
+}
+
+// A shipment on a manifest, or handed to the carrier, cannot have its carrier, tracking, weight or size changed until a manager unlocks it.
+const frozen = (ship) => Boolean(ship.locked_at) || ship.derived_status === "MANIFESTED";
+const FROZEN = "This shipment is locked because it is on a manifest or was handed to the carrier. A manager must unlock it first.";
+const activeItems = (ctx, manifestId) => [...ctx.manifestItems.values()].filter((i) => i.manifest_id === manifestId && !i.removed_at);
+const sameSet = (list, wanted) => { const a = new Set(list || []); return a.size === wanted.length && wanted.every((x) => a.has(x)); };
+
+// A status change caused by a manifest (the only way to reach MANIFESTED and HANDED_TO_CARRIER): the event and the new status together.
+function manifestStep(env, dev, m, ctx, actor, ship, type, eventId, note, extra = {}) {
+  const stamp = nowIso();
+  const event = { id: eventId, tenant_id: dev.tenant_id, branch_id: dev.branch_id, shipment_id: ship.id, package_id: null, type, validation_state: "accepted",
+    actor_user_id: actor.id, device_id: dev.device_id, note, occurred_at: m.device_time || stamp, created_at: stamp };
+  const statements = [...insertRow(env, dev, "shipment_events", event), ...guardedUpdate(env, dev, "shipments", ship, { derived_status: type, ...extra })];
+  ctx.shipments.set(ship.id, { ...ship, derived_status: type, ...extra, row_rev: ship.row_rev + 1 });
+  return statements;
 }
 
 // ---- the planners: each one decides a single change from the in-memory context -----------------------------------
@@ -131,7 +163,7 @@ const planners = {
     const d = m.data || {};
     const match = REF.exec(d.ref || "");
     if (!match) return reject("Bad reference format.");
-    const owned = ctx.blocks.some((b) => b.year === Number(match[3]) && b.block_start <= Number(match[4]) && b.block_end >= Number(match[4]));
+    const owned = ctx.blocks.some((b) => b.scope === "shipment" && b.year === Number(match[3]) && b.block_start <= Number(match[4]) && b.block_end >= Number(match[4]));
     if (!owned) return reject("That number is not from this computer's block.");
     if (ctx.refs.has(d.ref)) return reject("Reference already used.");
     if (!rules.currencies.includes(d.currency || "KES")) return reject("Unknown currency.");
@@ -151,6 +183,7 @@ const planners = {
     const current = ctx.shipments.get(m.id);
     if (!current) return reject("Unknown shipment.");
     if (current.voided_at) return reject("This shipment was cancelled.");
+    if (frozen(current) && Object.keys(m.data || {}).some((f) => rules.field_classes.shipments.B.includes(f))) return reject(FROZEN);
     const merged = mergeFields(env, dev, m, "shipments", current, m.data || {}, m.base || {});
     if (merged.error) return reject(merged.error);
     if ("currency" in merged.changes && !rules.currencies.includes(merged.changes.currency)) return reject("Unknown currency.");
@@ -168,6 +201,7 @@ const planners = {
     if (!current) {
       const ship = ctx.shipments.get(d.shipment_id);
       if (!ship) return reject("Unknown shipment.");
+      if (frozen(ship)) return reject(FROZEN);
       if (!Number.isInteger(d.package_no) || d.package_no < 1) return reject("A package needs a number.");
       if (d.package_ref !== `${ship.ref}-P${String(d.package_no).padStart(2, "0")}`) return reject("The package reference does not match its shipment.");
       if (ctx.packagesByNo.has(`${ship.id}#${d.package_no}`)) return reject("That package number already exists on this shipment.");
@@ -180,6 +214,9 @@ const planners = {
       return done(insertRow(env, dev, "shipment_packages", row));
     }
     const { shipment_id: ignoredShipment, package_no: ignoredNo, package_ref: ignoredRef, ...editable } = d;
+    const owner = ctx.shipments.get(current.shipment_id);
+    if (!owner) return reject("Send the shipment with a package change.");
+    if (frozen(owner) && Object.keys(editable).some((f) => rules.field_classes.shipment_packages.B.includes(f))) return reject(FROZEN);
     const merged = mergeFields(env, dev, m, "shipment_packages", current, editable, m.base || {});
     if (merged.error) return reject(merged.error);
     for (const f of ["weight_g", "length_mm", "width_mm", "height_mm"]) if (f in merged.changes && (!Number.isInteger(merged.changes[f]) || merged.changes[f] < 0)) return reject("Weight and size must be whole numbers.");
@@ -222,6 +259,7 @@ const planners = {
       if (!original || original.entry_type !== "payment" || original.shipment_id !== ship.id) return reject("A reversal must name a payment on the same shipment.");
       if (original.reversals > 0) return reject("That payment was already reversed.");
       if (original.amount_minor !== d.amount_minor || original.currency !== d.currency) return reject("A reversal must match the payment it reverses.");
+      if (original.changed > 0) return reject("Change was given back on that payment, so it cannot be reversed. Ask a manager to correct it another way.");
       if (!d.reason) return reject("A reversal needs a reason.");
       row.reverses_payment_id = d.reverses_payment_id;
       original.reversals += 1;
@@ -229,7 +267,7 @@ const planners = {
     }
     const duplicate = ctx.payments.some((p) => p.shipment_id === row.shipment_id && p.amount_minor === row.amount_minor && p.currency === row.currency && p.method === row.method);
     ctx.payments.push({ shipment_id: row.shipment_id, amount_minor: row.amount_minor, currency: row.currency, method: row.method });
-    ctx.reversible.set(row.id, { id: row.id, shipment_id: ship.id, amount_minor: row.amount_minor, currency: row.currency, entry_type: "payment", reversals: 0 });
+    ctx.reversible.set(row.id, { id: row.id, shipment_id: ship.id, amount_minor: row.amount_minor, currency: row.currency, entry_type: "payment", reversals: 0, converted: row.amount_in_shipment_ccy_minor ?? row.amount_minor, changed: 0 });
     const statements = insertRow(env, dev, "payments", row);
     if (duplicate) {
       statements.push(...review(env, dev, m, "possible_duplicate_payment", "payments", row.id, "amount_minor", "", "", row.amount_minor));
@@ -242,6 +280,7 @@ const planners = {
     const ship = ctx.shipments.get(m.data?.shipment_id);
     if (!ship) return reject("Unknown shipment.");
     const type = m.data.type;
+    if (rules.manual_event_blocked.includes(type)) return reject("That step is recorded by a manifest, not by hand.");
     const allowed = (rules.transitions[ship.derived_status] || []).includes(type);
     const stamp = nowIso();
     const row = { id: m.id, tenant_id: dev.tenant_id, branch_id: dev.branch_id, shipment_id: ship.id, package_id: m.data.package_id ?? null, type, validation_state: allowed ? "accepted" : "flagged",
@@ -262,6 +301,213 @@ const planners = {
     if (!/^\d{1,5}(\.\d{1,8})?$/.test(text) || !(value >= 1 && value <= 10000)) return reject("That is not a believable USD to KES rate.");
     if (!/^\d{4}-\d{2}-\d{2}$/.test(m.data?.rate_date ?? "")) return reject("A rate needs a date.");
     return done(insertRow(env, dev, "exchange_rates", { id: m.id, tenant_id: dev.tenant_id, branch_id: dev.branch_id, rate_date: m.data.rate_date, usd_in_kes: text, set_by: actor.id, created_at: nowIso() }));
+  },
+
+  "reference.upsert"(env, dev, m, ctx, actor) {
+    const d = m.data || {};
+    if (!["carrier", "category", "payment_method", "packaging_type"].includes(d.list_name)) return reject("Unknown list.");
+    const code = String(d.code ?? "").trim(), name = String(d.name ?? "").trim(), note = String(d.note ?? "");
+    if (!/^[A-Za-z0-9][A-Za-z0-9 ._&\/+()-]{0,39}$/.test(code)) return reject("That name has characters that are not allowed.");
+    if (!name || name.length > 60 || note.length > 200) return reject("The name is missing or too long.");
+    const other = ctx.refKeys.get(`${d.list_name}/${code}`);
+    if (d.only_if_new && (other || ctx.refItems.has(m.id))) return done([]);       // the built-in defaults are only written if nobody has written them yet
+    if (other && other.id !== m.id) return reject("That name is already in the list.");
+    const current = ctx.refItems.get(m.id);
+    const stamp = nowIso();
+    const active = d.active === 0 || d.active === false ? 0 : 1;
+    if (!current) {
+      const row = { id: m.id, tenant_id: dev.tenant_id, branch_id: dev.branch_id, list_name: d.list_name, code, name, note, active, updated_by: actor.id, updated_at: stamp, row_rev: 1 };
+      ctx.refItems.set(row.id, row);
+      ctx.refKeys.set(`${d.list_name}/${code}`, row);
+      return done(insertRow(env, dev, "reference_items", row));
+    }
+    const changes = { name, note, active, updated_by: actor.id, updated_at: stamp };
+    ctx.refItems.set(current.id, { ...current, ...changes, row_rev: current.row_rev + 1 });
+    return done(guardedUpdate(env, dev, "reference_items", current, changes));
+  },
+
+  "cash.exchange"(env, dev, m, ctx, actor) {
+    const d = m.data || {};
+    const whole = (n) => Number.isInteger(n) && n > 0;
+    if (!rules.currencies.includes(d.from_currency) || !rules.currencies.includes(d.to_currency)) return reject("Unknown currency.");
+    if (!whole(d.from_amount_minor) || !whole(d.to_amount_minor)) return reject("Amounts must be whole numbers above zero.");
+    const row = { id: m.id, tenant_id: dev.tenant_id, branch_id: dev.branch_id, kind: d.kind, payment_id: null, shipment_id: null, from_currency: d.from_currency, from_amount_minor: d.from_amount_minor,
+      to_currency: d.to_currency, to_amount_minor: d.to_amount_minor, rate: d.rate ?? null, applied_in_shipment_ccy_minor: null, note: String(d.note ?? ""), performed_by: actor.id, created_at: nowIso() };
+    if (d.kind === "currency_swap") {
+      if (!rules.swap_roles.includes(actor.role)) return reject("Only a manager or accountant can record a currency swap.");
+      if (d.from_currency === d.to_currency) return reject("A swap needs two different currencies.");
+      const value = Number(d.rate);
+      if (!/^\d{1,5}(\.\d{1,8})?$/.test(String(d.rate ?? "")) || !(value >= 1 && value <= 10000)) return reject("That is not a believable rate.");
+      return done(insertRow(env, dev, "cash_exchanges", row));
+    }
+    if (d.kind !== "change_given") return reject("Unknown kind of cash exchange.");
+    const original = ctx.reversible.get(d.payment_id);
+    if (!original || original.entry_type !== "payment" || original.shipment_id !== d.shipment_id) return reject("Change must name a payment on the same shipment.");
+    if (original.reversals > 0) return reject("That payment was reversed.");
+    if (!whole(d.applied_in_shipment_ccy_minor)) return reject("Say how much of the payment the change comes to.");
+    if (original.changed + d.applied_in_shipment_ccy_minor > original.converted) return reject("That is more change than the customer paid.");
+    original.changed += d.applied_in_shipment_ccy_minor;
+    Object.assign(row, { payment_id: d.payment_id, shipment_id: d.shipment_id, applied_in_shipment_ccy_minor: d.applied_in_shipment_ccy_minor });
+    return done(insertRow(env, dev, "cash_exchanges", row));
+  },
+
+  "shipment.lock"(env, dev, m, ctx, actor) {
+    const ship = ctx.shipments.get(m.id);
+    if (!ship) return reject("Unknown shipment.");
+    const lock = m.data?.locked !== false;
+    if (!lock && !String(m.data?.reason ?? "").trim()) return reject("Unlocking needs a reason.");
+    if (lock === Boolean(ship.locked_at)) return done([]);
+    const changes = { locked_at: lock ? nowIso() : null };
+    ctx.shipments.set(ship.id, { ...ship, ...changes, row_rev: ship.row_rev + 1 });
+    return done([...guardedUpdate(env, dev, "shipments", ship, changes),
+      ...insertRow(env, dev, "audit_log", { id: crypto.randomUUID(), tenant_id: dev.tenant_id, branch_id: dev.branch_id, actor_user_id: actor.id, device_id: dev.device_id,
+        action: lock ? "shipment.locked" : "shipment.unlocked", entity_table: "shipments", entity_id: ship.id, detail: JSON.stringify({ reason: String(m.data?.reason ?? "") }), at: nowIso() }).slice(0, 1)]);
+  },
+
+  "manifest.create"(env, dev, m, ctx, actor) {
+    const d = m.data || {};
+    const match = REF.exec(d.manifest_no || "");
+    if (!match || match[1] !== "MAN") return reject("Bad manifest number.");
+    if (!ctx.blocks.some((b) => b.scope === "manifest" && b.year === Number(match[3]) && b.block_start <= Number(match[4]) && b.block_end >= Number(match[4]))) return reject("That number is not from this computer's block.");
+    if (ctx.manifestNos.has(d.manifest_no) || ctx.manifests.has(m.id)) return reject("That manifest number is already used.");
+    const carrier = String(d.carrier ?? "").trim();
+    if (!carrier) return reject("Choose the carrier this manifest is for.");
+    const row = { id: m.id, tenant_id: dev.tenant_id, branch_id: dev.branch_id, manifest_no: d.manifest_no, carrier, notes: String(d.notes ?? ""), status: "draft", created_by: actor.id, created_at: nowIso(),
+      sealed_by: null, sealed_at: null, dispatched_by: null, dispatched_at: null, handed_to_name: "", handed_to_ref: "", packages_counted: null, row_rev: 1 };
+    ctx.manifests.set(row.id, row);
+    ctx.manifestNos.add(row.manifest_no);
+    return done(insertRow(env, dev, "manifests", row));
+  },
+
+  "manifest.add"(env, dev, m, ctx, actor) {
+    const d = m.data || {};
+    const man = ctx.manifests.get(d.manifest_id);
+    if (!man) return reject("Unknown manifest.");
+    if (man.status !== "draft") return reject("Parcels can only be added to a draft manifest.");
+    const ship = ctx.shipments.get(d.shipment_id);
+    if (!ship || ship.voided_at) return reject("Unknown shipment.");
+    if (ship.derived_status !== "PACKED") return reject("Only a packed shipment can go on a manifest.");
+    if (!ship.carrier || !ship.tracking_no) return reject("Set the carrier and tracking number before putting this on a manifest.");
+    if (ship.carrier.toLowerCase() !== man.carrier.toLowerCase()) return reject(`This shipment is with ${ship.carrier}, but the manifest is for ${man.carrier}.`);
+    const packages = [...ctx.packages.values()].filter((p) => p.shipment_id === ship.id && !p.voided_at);
+    const items = Array.isArray(d.items) ? d.items : [];
+    if (!packages.length || !sameSet(items.map((i) => i.package_id), packages.map((p) => p.id)) || items.some((i) => !i.id)) return reject("A shipment goes on a manifest with all of its packages.");
+    const all = [...ctx.manifestItems.values()];
+    if (packages.some((p) => all.some((i) => i.package_id === p.id && !i.removed_at))) return reject("This shipment is already on a manifest.");
+    const onThis = new Set(activeItems(ctx, man.id).map((i) => i.shipment_id));
+    if (!onThis.has(ship.id) && onThis.size >= rules.manifest_max_shipments) return reject(`A manifest holds at most ${rules.manifest_max_shipments} shipments.`);
+    const stamp = nowIso(), statements = [];
+    for (const { id, package_id } of items) {
+      const earlier = all.find((i) => i.manifest_id === man.id && i.package_id === package_id);
+      if (earlier) {                                        // taken off earlier, now put back: the same row comes back to life
+        statements.push(...guardedUpdate(env, dev, "manifest_items", earlier, { removed_at: null, added_at: stamp, added_by: actor.id }));
+        ctx.manifestItems.set(earlier.id, { ...earlier, removed_at: null, added_at: stamp, row_rev: earlier.row_rev + 1 });
+      } else {
+        const row = { id, tenant_id: dev.tenant_id, branch_id: dev.branch_id, manifest_id: man.id, shipment_id: ship.id, package_id, added_by: actor.id, added_at: stamp, removed_at: null, row_rev: 1 };
+        ctx.manifestItems.set(id, row);
+        statements.push(...insertRow(env, dev, "manifest_items", row));
+      }
+    }
+    return done(statements);
+  },
+
+  "manifest.remove"(env, dev, m, ctx, actor) {
+    const d = m.data || {};
+    const man = ctx.manifests.get(d.manifest_id);
+    if (!man) return reject("Unknown manifest.");
+    if (man.status !== "draft") return reject("Parcels can only be taken off a draft manifest. A manager can re-open a sealed one.");
+    const items = activeItems(ctx, man.id).filter((i) => i.shipment_id === d.shipment_id);
+    if (!items.length) return done([]);
+    const stamp = nowIso(), statements = [];
+    for (const item of items) {
+      statements.push(...guardedUpdate(env, dev, "manifest_items", item, { removed_at: stamp }));
+      ctx.manifestItems.set(item.id, { ...item, removed_at: stamp, row_rev: item.row_rev + 1 });
+    }
+    return done(statements);
+  },
+
+  "manifest.seal"(env, dev, m, ctx, actor) {
+    const d = m.data || {};
+    const man = ctx.manifests.get(m.id);
+    if (!man) return reject("Unknown manifest.");
+    if (man.status !== "draft") return reject("Only a draft manifest can be sealed.");
+    const items = activeItems(ctx, man.id);
+    if (!items.length) return reject("A manifest with no parcels cannot be sealed.");
+    const shipIds = [...new Set(items.map((i) => i.shipment_id))];
+    if (!sameSet(d.shipment_ids, shipIds)) return reject("The manifest changed while you were working. Open it again and retry.");
+    const stamp = nowIso(), statements = [];
+    for (const id of shipIds) {
+      const ship = ctx.shipments.get(id);
+      if (!ship || ship.voided_at || ship.derived_status !== "PACKED") return reject(`${ship ? ship.ref : "A shipment"} is no longer packed.`);
+      if (!ship.carrier || !ship.tracking_no || ship.carrier.toLowerCase() !== man.carrier.toLowerCase()) return reject(`${ship.ref} needs the manifest's carrier and a tracking number.`);
+      const have = new Set(items.filter((i) => i.shipment_id === id).map((i) => i.package_id));
+      const need = [...ctx.packages.values()].filter((p) => p.shipment_id === id && !p.voided_at).map((p) => p.id);
+      if (!sameSet([...have], need)) return reject(`${ship.ref} has packages that are not on this manifest.`);
+      if (!d.event_ids?.[id]) return reject("A step is missing its record number.");
+      statements.push(...manifestStep(env, dev, m, ctx, actor, ship, "MANIFESTED", d.event_ids[id], `Sealed on ${man.manifest_no}`));
+    }
+    statements.push(...guardedUpdate(env, dev, "manifests", man, { status: "sealed", sealed_by: actor.id, sealed_at: stamp }));
+    ctx.manifests.set(man.id, { ...man, status: "sealed", row_rev: man.row_rev + 1 });
+    return done(statements);
+  },
+
+  "manifest.dispatch"(env, dev, m, ctx, actor) {
+    const d = m.data || {};
+    const man = ctx.manifests.get(m.id);
+    if (!man) return reject("Unknown manifest.");
+    if (man.status !== "sealed") return reject("Only a sealed manifest can be handed over.");
+    const items = activeItems(ctx, man.id);
+    const shipIds = [...new Set(items.map((i) => i.shipment_id))];
+    if (!sameSet(d.shipment_ids, shipIds)) return reject("The manifest changed. Open it again and retry.");
+    const who = String(d.handed_to_name ?? "").trim();
+    if (!who) return reject("Write down who took the parcels.");
+    if (d.packages_counted !== items.length) return reject(`The count does not match: ${items.length} parcels are on this manifest.`);
+    if (!d.handover_id) return reject("A step is missing its record number.");
+    const stamp = nowIso(), statements = [];
+    for (const id of shipIds) {
+      const ship = ctx.shipments.get(id);
+      if (!ship || ship.derived_status !== "MANIFESTED") return reject(`${ship ? ship.ref : "A shipment"} is not on the sealed manifest any more.`);
+      if (!d.event_ids?.[id]) return reject("A step is missing its record number.");
+      statements.push(...manifestStep(env, dev, m, ctx, actor, ship, "HANDED_TO_CARRIER", d.event_ids[id], `Handed over on ${man.manifest_no} to ${who}`, { locked_at: stamp }));
+    }
+    statements.push(...guardedUpdate(env, dev, "manifests", man, { status: "dispatched", dispatched_by: actor.id, dispatched_at: stamp, handed_to_name: who, handed_to_ref: String(d.handed_to_ref ?? "").trim(), packages_counted: items.length }));
+    statements.push(...insertRow(env, dev, "handovers", { id: d.handover_id, tenant_id: dev.tenant_id, branch_id: dev.branch_id, manifest_id: man.id, kind: "to_carrier", from_user_id: actor.id,
+      to_name: who, to_ref: String(d.handed_to_ref ?? "").trim(), package_count: items.length, handed_at: stamp, created_at: stamp }));
+    ctx.manifests.set(man.id, { ...man, status: "dispatched", row_rev: man.row_rev + 1 });
+    return done(statements);
+  },
+
+  "manifest.cancel"(env, dev, m, ctx, actor) {
+    const man = ctx.manifests.get(m.id);
+    if (!man) return reject("Unknown manifest.");
+    if (man.status !== "draft") return reject("Only a draft manifest can be cancelled.");
+    const stamp = nowIso(), statements = [];
+    for (const item of activeItems(ctx, man.id)) {
+      statements.push(...guardedUpdate(env, dev, "manifest_items", item, { removed_at: stamp }));
+      ctx.manifestItems.set(item.id, { ...item, removed_at: stamp, row_rev: item.row_rev + 1 });
+    }
+    statements.push(...guardedUpdate(env, dev, "manifests", man, { status: "cancelled" }));
+    ctx.manifests.set(man.id, { ...man, status: "cancelled", row_rev: man.row_rev + 1 });
+    return done(statements);
+  },
+
+  "manifest.reopen"(env, dev, m, ctx, actor) {
+    const d = m.data || {};
+    const man = ctx.manifests.get(m.id);
+    if (!man) return reject("Unknown manifest.");
+    if (man.status !== "sealed") return reject("Only a sealed manifest can be re-opened. Once the parcels are handed over it is final.");
+    const shipIds = [...new Set(activeItems(ctx, man.id).map((i) => i.shipment_id))];
+    if (!sameSet(d.shipment_ids, shipIds)) return reject("The manifest changed. Open it again and retry.");
+    const statements = [];
+    for (const id of shipIds) {
+      const ship = ctx.shipments.get(id);
+      if (!ship || ship.derived_status !== "MANIFESTED") return reject(`${ship ? ship.ref : "A shipment"} is not on the sealed manifest any more.`);
+      if (!d.event_ids?.[id]) return reject("A step is missing its record number.");
+      statements.push(...manifestStep(env, dev, m, ctx, actor, ship, "PACKED", d.event_ids[id], `${man.manifest_no} was re-opened`));
+    }
+    statements.push(...guardedUpdate(env, dev, "manifests", man, { status: "draft", sealed_by: null, sealed_at: null }));
+    ctx.manifests.set(man.id, { ...man, status: "draft", row_rev: man.row_rev + 1 });
+    return done(statements);
   },
 
   "review.resolve"(env, dev, m, ctx, actor) {
@@ -393,15 +639,17 @@ export async function push(env, request, dev, bodyText) {
 // ---- pull and number blocks --------------------------------------------------------------------------------------
 export async function pull(env, url, dev) {
   const since = Number(url.searchParams.get("since") || 0);
-  const { results } = await env.DB.prepare(`SELECT seq, tbl, row_id, op, data FROM change_log WHERE tenant_id = ?1 AND branch_id = ?2 AND seq > ?3 AND tbl IN (${placeholders(rules.synced_tables.length)}) ORDER BY seq LIMIT 200`)
-    .bind(dev.tenant_id, dev.branch_id, since, ...rules.synced_tables).all();
+  const wide = rules.tenant_wide_tables;      // lists and rates belong to the whole company, whichever branch saved them
+  const { results } = await env.DB.prepare(`SELECT seq, tbl, row_id, op, data FROM change_log WHERE tenant_id = ?1 AND seq > ?3 AND tbl IN (${placeholders(rules.synced_tables.length)}) AND (branch_id = ?2 OR tbl IN (${placeholders(wide.length)})) ORDER BY seq LIMIT 200`)
+    .bind(dev.tenant_id, dev.branch_id, since, ...rules.synced_tables, ...wide).all();
   return json(200, { changes: results.map((r) => ({ ...r, data: JSON.parse(r.data) })), more: results.length === 200, server_time: nowIso() });
 }
 
 export async function row(env, url, dev) {             // the server's own copy of one row, for a PC whose change was not applied as it expected
   const table = url.searchParams.get("table"), id = url.searchParams.get("id") || "";
   if (!rules.synced_tables.includes(table)) return json(400, { message: "Unknown table." });
-  const found = await env.DB.prepare(`SELECT * FROM ${table} WHERE id = ?1 AND tenant_id = ?2 AND branch_id = ?3`).bind(id, dev.tenant_id, dev.branch_id).first();
+  const where = rules.tenant_wide_tables.includes(table) ? "" : "AND branch_id = ?3";
+  const found = await env.DB.prepare(`SELECT * FROM ${table} WHERE id = ?1 AND tenant_id = ?2 ${where}`).bind(...[id, dev.tenant_id, ...(where ? [dev.branch_id] : [])]).first();
   return json(200, { row: found || null });
 }
 

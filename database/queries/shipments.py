@@ -9,8 +9,17 @@ from sync.engine import RULES
 
 CHARGE_KINDS = ("freight", "packaging", "insurance", "discount", "other")
 BILLED = "COALESCE((SELECT SUM(amount_minor) FROM shipment_charges WHERE shipment_id = s.id), 0)"
-PAID = ("COALESCE((SELECT SUM(CASE WHEN entry_type = 'payment' THEN COALESCE(amount_in_shipment_ccy_minor, amount_minor) "
-        "ELSE -COALESCE(amount_in_shipment_ccy_minor, amount_minor) END) FROM payments WHERE shipment_id = s.id), 0)")
+# money in, minus reversals, minus any change that was handed back to the customer
+PAID = ("(COALESCE((SELECT SUM(CASE WHEN entry_type = 'payment' THEN COALESCE(amount_in_shipment_ccy_minor, amount_minor) "
+        "ELSE -COALESCE(amount_in_shipment_ccy_minor, amount_minor) END) FROM payments WHERE shipment_id = s.id), 0) "
+        "- COALESCE((SELECT SUM(applied_in_shipment_ccy_minor) FROM cash_exchanges WHERE shipment_id = s.id AND kind = 'change_given'), 0))")
+FROZEN_MESSAGE = "This shipment is locked because it is on a manifest or was handed to the carrier. A manager must unlock it first."
+
+
+def is_frozen(conn, shipment_id: str) -> bool:
+    """On a manifest or handed over: carrier, tracking number, weights and sizes can no longer be changed (until a manager unlocks it)."""
+    row = conn.execute("SELECT locked_at, derived_status FROM shipments WHERE id = ?", (shipment_id,)).fetchone()
+    return bool(row and (row["locked_at"] or row["derived_status"] == "MANIFESTED"))
 
 
 def chargeable_weight_g(package: dict) -> int:
@@ -114,6 +123,8 @@ def add_package(db, actor_id: str, shipment_id: str, spec: dict) -> str:
         ship = conn.execute("SELECT ref, derived_status FROM shipments WHERE id = ?", (shipment_id,)).fetchone()
         if not ship:
             raise ValueError("Unknown shipment.")
+        if is_frozen(conn, shipment_id):
+            raise ValueError(FROZEN_MESSAGE)
         number = conn.execute("SELECT COALESCE(MAX(package_no), 0) + 1 FROM shipment_packages WHERE shipment_id = ?", (shipment_id,)).fetchone()[0]
         pref = numbers.package_reference(ship["ref"], number)
         conn.execute("INSERT INTO shipment_packages (id, tenant_id, branch_id, shipment_id, package_no, package_ref, weight_g, length_mm, width_mm, height_mm, description, packaging_type, fragile, created_at) "
@@ -124,13 +135,16 @@ def add_package(db, actor_id: str, shipment_id: str, spec: dict) -> str:
 
 
 def next_statuses(status: str) -> list:
-    return list(RULES["transitions"].get(status, []))
+    """The steps staff may record by hand. MANIFESTED and HANDED_TO_CARRIER only happen through a manifest."""
+    return [s for s in RULES["transitions"].get(status, []) if s not in RULES["manual_event_blocked"]]
 
 
 def add_event(db, actor_id: str, shipment_id: str, event_type: str, note: str = "") -> str:
     """Record that something happened to a shipment. The status moves only if this is an allowed next step; otherwise the event is kept but flagged for a manager."""
     if event_type not in RULES["transitions"]:
         raise ValueError("Unknown status.")
+    if event_type in RULES["manual_event_blocked"]:
+        raise ValueError("That step is recorded by putting the shipment on a manifest and handing it over.")
     eid, stamp = str(uuid.uuid4()), outbox.now_iso()
     with db.get_db(write=True) as conn:
         require(conn, actor_id, "event.add")
@@ -154,6 +168,8 @@ def update_fields(db, actor_id: str, shipment_id: str, **fields) -> None:
         raise ValueError(f"These cannot be changed: {', '.join(sorted(unknown))}.")
     with db.get_db(write=True) as conn:
         require(conn, actor_id, "shipment.update")
+        if set(fields) & set(classes["B"]) and is_frozen(conn, shipment_id):
+            raise ValueError(FROZEN_MESSAGE)
         base = {f: conn.execute(f"SELECT {f} FROM shipments WHERE id = ?", (shipment_id,)).fetchone()[0] for f in fields if f in classes["B"]}
         for field, value in fields.items():
             conn.execute(f"UPDATE shipments SET {field} = ? WHERE id = ?", (value, shipment_id))
@@ -164,10 +180,15 @@ def update_package(db, actor_id: str, package_id: str, **fields) -> None:
     classes = RULES["field_classes"]["shipment_packages"]
     with db.get_db(write=True) as conn:
         require(conn, actor_id, "package.upsert")
+        owner = conn.execute("SELECT shipment_id FROM shipment_packages WHERE id = ?", (package_id,)).fetchone()
+        if not owner:
+            raise ValueError("Unknown package.")
+        if set(fields) & set(classes["B"]) and is_frozen(conn, owner["shipment_id"]):
+            raise ValueError(FROZEN_MESSAGE)
         base = {f: conn.execute(f"SELECT {f} FROM shipment_packages WHERE id = ?", (package_id,)).fetchone()[0] for f in fields if f in classes["B"]}
         for field, value in fields.items():
             conn.execute(f"UPDATE shipment_packages SET {field} = ? WHERE id = ?", (value, package_id))
-        outbox.queue(conn, "package.upsert", "shipment_packages", package_id, fields, actor_id, base)
+        outbox.queue(conn, "package.upsert", "shipment_packages", package_id, {"shipment_id": owner["shipment_id"], **fields}, actor_id, base)
 
 
 # ---- reading ---------------------------------------------------------------------------------------------------------
@@ -186,6 +207,8 @@ def get_shipment(db, shipment_id: str) -> dict:
         out["packages"] = [dict(r, chargeable_weight_g=chargeable_weight_g(dict(r))) for r in conn.execute("SELECT * FROM shipment_packages WHERE shipment_id = ? ORDER BY package_no", (shipment_id,))]
         out["charges"] = [dict(r) for r in conn.execute("SELECT * FROM shipment_charges WHERE shipment_id = ? ORDER BY created_at", (shipment_id,))]
         out["payments"] = [dict(r) for r in conn.execute("SELECT p.*, (SELECT count(*) FROM payments r WHERE r.reverses_payment_id = p.id) AS reversed FROM payments p WHERE shipment_id = ? ORDER BY created_at", (shipment_id,))]
+        out["exchanges"] = [dict(r) for r in conn.execute("SELECT * FROM cash_exchanges WHERE shipment_id = ? ORDER BY created_at", (shipment_id,))]
+        out["frozen"] = is_frozen(conn, shipment_id)
         out["events"] = [dict(r) for r in conn.execute("SELECT e.*, u.name AS actor FROM shipment_events e LEFT JOIN users u ON u.id = e.actor_user_id WHERE shipment_id = ? ORDER BY occurred_at, created_at", (shipment_id,))]
         if not any(e["type"] == "CREATED" for e in out["events"]):       # the server adds the CREATED event; until it arrives we show it from the shipment itself
             out["events"].insert(0, {"type": "CREATED", "validation_state": "accepted", "occurred_at": s["created_at"], "actor": None, "note": ""})

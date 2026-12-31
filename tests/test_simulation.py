@@ -90,8 +90,9 @@ class Simulation(unittest.TestCase):
             elif shipments_known and choice < 0.8:
                 if r in ("counter", "manager", "warehouse"):
                     s = rng.choice(shipments_known)
-                    options = RULES["transitions"].get(s["derived_status"]) or []
-                    pc.add_event(s["id"], rng.choice(options) if options and rng.random() < 0.85 else rng.choice(list(RULES["transitions"])))
+                    by_hand = [t for t in RULES["transitions"] if t not in RULES["manual_event_blocked"]]      # a manifest, not a person, makes these steps
+                    options = [t for t in RULES["transitions"].get(s["derived_status"]) or [] if t in by_hand]
+                    pc.add_event(s["id"], rng.choice(options) if options and rng.random() < 0.85 else rng.choice(by_hand))
             elif shipments_known and choice < 0.92:
                 if r in ("counter", "manager", "accountant"):
                     s = rng.choice(shipments_known)
@@ -140,7 +141,7 @@ class Simulation(unittest.TestCase):
         self.assertEqual(len(applied("shipment.create")), server("SELECT count(*) AS n FROM shipments WHERE tenant_id = 'SIM'"), "shipments lost or doubled")
         self.assertEqual(len(applied("payment.add")), server("SELECT count(*) AS n FROM payments WHERE tenant_id = 'SIM'"), "payments lost or doubled")
         self.assertEqual(len(applied("charge.add")), server("SELECT count(*) AS n FROM shipment_charges WHERE tenant_id = 'SIM'"))
-        self.assertEqual(len([m for m in applied("package.upsert") if "shipment_id" in m["data"]]), server("SELECT count(*) AS n FROM shipment_packages WHERE tenant_id = 'SIM'"))
+        self.assertEqual(len([m for m in applied("package.upsert") if "package_no" in m["data"]]), server("SELECT count(*) AS n FROM shipment_packages WHERE tenant_id = 'SIM'"))
         self.assertEqual(len(applied("event.add")) + len(applied("shipment.create")), server("SELECT count(*) AS n FROM shipment_events WHERE tenant_id = 'SIM'"), "events lost or doubled (each shipment also has its CREATED event)")
         self.assertEqual(server("SELECT count(*) AS n FROM (SELECT ref FROM shipments WHERE tenant_id = 'SIM' GROUP BY ref HAVING count(*) > 1)"), 0, "duplicate references")
         flagged_or_held = len([r for r in outbox if r["state"] == "done" and json.loads(r["result"])["status"] in ("held", "flagged") and not json.loads(r["result"]).get("duplicate")])

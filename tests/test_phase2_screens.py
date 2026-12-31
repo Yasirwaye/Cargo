@@ -143,11 +143,10 @@ class Phase2Screens(unittest.TestCase):
         dialog.reference.setText("MPESA9")
         self.assertTrue(dialog.submit())
         dialog = PaymentDialog(ctx, counter.user, shipments.get_shipment(ctx.db, sid))
-        dialog.amount.setText("900")
-        self.assertFalse(dialog.submit())
-        self.assertIn("more than the balance", dialog.message.text())
-        dialog.amount.setText("800")
+        dialog.amount.setText("900")                       # KES 100 more than the 800 owed: the dialog works out the change instead of refusing
+        self.assertIn("Give back KES 100.00", dialog.change_note.text())
         self.assertTrue(dialog.submit())
+        self.assertEqual(dialog.change, (10000, "KES"))
         ship.open_shipment(sid)
         self.assertEqual(ship.shown["totals"]["balance_minor"], 0)
         # recording steps: only the allowed next ones are offered; a wrong one cannot even be chosen
