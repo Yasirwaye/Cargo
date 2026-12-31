@@ -1,0 +1,59 @@
+"""Starts the prototype Worker on this computer with a fresh local D1 database, for the tests."""
+import subprocess
+import time
+import urllib.request
+from pathlib import Path
+
+from phase0.common import WORK
+
+CLOUD = Path(__file__).resolve().parents[2] / "cloud"
+PORT = 8799
+URL = f"http://127.0.0.1:{PORT}"
+
+
+def run(*args):
+    return subprocess.run(["npx", "wrangler", *args], cwd=CLOUD, capture_output=True, text=True, timeout=120)
+
+
+class LocalWorker:
+    def __init__(self, devices: list, variables: dict = None):
+        """devices: (machine_id, tenant_id, branch_id) tuples to register as ACTIVE."""
+        self.devices, self.state, self.process, self.variables = devices, WORK / "worker_state", None, variables or {}
+
+    def start(self):
+        import shutil
+        shutil.rmtree(self.state, ignore_errors=True)
+        self.state.mkdir(parents=True)
+        seed = (CLOUD / "schema.sql").read_text() + "\n" + "\n".join(
+            f"INSERT INTO devices (machine_id, tenant_id, branch_id) VALUES ('{m}', '{t}', '{b}');" for m, t, b in self.devices)
+        seed_file = self.state / "seed.sql"
+        seed_file.write_text(seed)
+        out = run("d1", "execute", "DB", "--local", "--persist-to", str(self.state), "--file", str(seed_file))
+        if out.returncode:
+            raise RuntimeError(f"could not create the local database: {out.stdout[-500:]} {out.stderr[-500:]}")
+        self.log = open(self.state / "worker.log", "w")
+        self.process = subprocess.Popen(["npx", "wrangler", "dev", "--local", "--ip", "127.0.0.1", "--port", str(PORT),
+                                         "--persist-to", str(self.state),
+                                         *[arg for k, v in self.variables.items() for arg in ("--var", f"{k}:{v}")]], cwd=CLOUD, stdout=self.log, stderr=subprocess.STDOUT)
+        for _ in range(120):
+            try:
+                with urllib.request.urlopen(URL + "/health", timeout=1):
+                    return
+            except Exception:  # noqa: BLE001
+                time.sleep(0.5)
+        raise RuntimeError("The Worker did not start: " + (self.state / "worker.log").read_text()[-800:])
+
+    def stop(self):
+        if self.process:
+            self.process.terminate()
+            try:
+                self.process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+        # wrangler starts child processes; make sure the port is free
+        subprocess.run(["pkill", "-f", f"wrangler.*--port {PORT}"], capture_output=True)
+
+    def query(self, sql: str) -> list:
+        out = run("d1", "execute", "DB", "--local", "--persist-to", str(self.state), "--json", "--command", sql)
+        import json
+        return json.loads(out.stdout)[0]["results"]

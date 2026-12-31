@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+*.pyc
+node_modules/
+.wrangler/
+dist/
+build/
+*.db
+*.db-wal
+*.db-shm
+*.key
+.env
+phase0/_work/
+cloud/wrangler.deploy.jsonc

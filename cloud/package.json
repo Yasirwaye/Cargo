@@ -1,0 +1,9 @@
+{
+  "name": "labuuh-cargo-cloud",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Phase 0 prototype of the Labuuh Cargo Worker (sync and licence). Local only until you approve a deploy.",
+  "devDependencies": {
+    "wrangler": "^4"
+  }
+}
