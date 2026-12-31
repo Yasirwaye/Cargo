@@ -321,3 +321,48 @@ class ViewerTests(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RescueTests(Base):
+    def test_unsent_work_of_a_dying_pc_reaches_the_server_exactly_once_via_a_replacement_pc(self):
+        from sync import rescue
+        branch = self.onboard("R1")
+        owner = self.user("R1", branch, "Owner", "owner")
+        old = self.pc("R1", branch, user=owner)
+        old.sync()
+        old.engine.ensure_numbers(2026)
+        sid = old.create_shipment(old.create_customer("Amina Hassan"))
+        old.add_package(sid, 2500)
+        old.add_payment(sid, 150_000)
+        self.assertEqual(old.engine.pending(), 4)
+        path = Path(tempfile.mkdtemp()) / "unsent.lbcrescue"
+        self.assertEqual(rescue.export_unsynced(old.db, path, "correct horse battery"), 4)
+        self.assertNotIn(b"Amina", path.read_bytes(), "the file must not hold readable customer data")
+        admin_call("POST", "devices/revoke", {"tenant_id": "R1", "device_id": old.device_id})          # the dead PC is switched off
+        new = self.pc("R1", branch, user=owner)
+        new.sync()
+        for bad, expect in (("wrong passphrase!", "Wrong passphrase"), ("short", "at least 8")):
+            with self.assertRaises(ValueError) as caught:
+                rescue.import_unsynced(new.db, path, bad)
+            self.assertIn(expect, str(caught.exception))
+        self.assertEqual(rescue.import_unsynced(new.db, path, "correct horse battery"), 4)
+        self.assertEqual(rescue.import_unsynced(new.db, path, "correct horse battery"), 0, "loading twice adds nothing")
+        report = new.sync()
+        self.assertEqual(report.rejected, [], "the replacement PC may use the numbers of the switched-off one")
+        self.assertEqual([self.cloud.query(f"SELECT count(*) AS n FROM {t} WHERE tenant_id = 'R1'")[0]["n"] for t in ("customers", "shipments", "shipment_packages", "payments")], [1, 1, 1, 1])
+        self.assertEqual(new.count("shipments"), 1, "and the replacement PC now holds the shipment")
+
+    def test_a_rescue_file_from_another_company_is_refused(self):
+        from sync import rescue
+        a_branch, b_branch = self.onboard("R2"), self.onboard("R3")
+        a, b = self.pc("R2", a_branch), self.pc("R3", b_branch)
+        a.sync()
+        b.sync()
+        path = Path(tempfile.mkdtemp()) / "x.lbcrescue"
+        rescue.export_unsynced(a.db, path, "passphrase-123")
+        with self.assertRaises(ValueError) as caught:
+            rescue.import_unsynced(b.db, path, "passphrase-123")
+        self.assertIn("different company", str(caught.exception))
+        (path.parent / "junk").write_bytes(b"not a rescue file")
+        with self.assertRaises(ValueError):
+            rescue.import_unsynced(b.db, path.parent / "junk", "passphrase-123")

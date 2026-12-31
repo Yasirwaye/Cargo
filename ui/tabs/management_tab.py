@@ -29,6 +29,8 @@ class ManagementTab(QWidget):
         self.backups = label("", "caption")
         inner.addWidget(self.backups)
         inner.addLayout(row(button("Back up now", self.back_up_now, "secondary"), button("Export all my data...", window.export_data, "secondary"), 1))
+        inner.addWidget(label("If this computer is failing, save the changes it has not sent yet to a file, and load that file on the replacement computer.", "caption"))
+        inner.addLayout(row(button("Save unsent changes...", self.save_unsent, "secondary"), button("Load unsent changes...", self.load_unsent, "secondary"), 1))
         layout.addWidget(frame)
 
         self.staff_frame, inner = panel("Staff")
@@ -63,6 +65,38 @@ class ManagementTab(QWidget):
             return
         self.refresh()
         show_info(self, "Backup", f"Saved {path.name}")
+
+    def _passphrase(self, text: str):
+        from PySide6.QtWidgets import QInputDialog, QLineEdit
+        value, ok = QInputDialog.getText(self, "Passphrase", text, QLineEdit.EchoMode.Password)
+        return value if ok else None
+
+    def save_unsent(self) -> None:
+        from sync import rescue
+        path, _ = QFileDialog.getSaveFileName(self, "Save unsent changes", "unsent-changes.lbcrescue", "Rescue file (*.lbcrescue)")
+        passphrase = self._passphrase("Choose a passphrase (at least 8 characters). You will need it to load the file.") if path else None
+        if not passphrase:
+            return
+        try:
+            count = rescue.export_unsynced(self.ctx.db, path, passphrase, self.ctx.machine_id)
+        except ValueError as error:
+            show_error(self, "Save unsent changes", str(error))
+            return
+        show_info(self, "Saved", f"{count} unsent change(s) were saved to:\n{path}")
+
+    def load_unsent(self) -> None:
+        from sync import rescue
+        path, _ = QFileDialog.getOpenFileName(self, "Load unsent changes", "", "Rescue file (*.lbcrescue)")
+        passphrase = self._passphrase("Type the passphrase that was chosen when the file was saved.") if path else None
+        if not passphrase:
+            return
+        try:
+            added = rescue.import_unsynced(self.ctx.db, path, passphrase)
+        except ValueError as error:
+            show_error(self, "Load unsent changes", str(error))
+            return
+        show_info(self, "Loaded", f"{added} change(s) were added. They are sent with the next sync.")
+        self.window.sync_now()
 
     def give_temporary_pin(self) -> None:
         target = self.staff.currentData()

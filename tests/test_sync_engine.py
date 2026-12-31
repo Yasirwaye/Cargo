@@ -349,6 +349,18 @@ class NumberAndScopeTests(SyncBase):
         with self.assertRaises(NoNumbersLeft):
             a.create_shipment(cid)
 
+    def test_reference_numbers_restart_each_year_with_their_own_block(self):
+        a = self.pc()
+        a.engine.ensure_numbers(2026)
+        a.create_shipment(a.create_customer("Late December"))
+        a.year = 2027                                              # the year turns while the PC is working
+        a.engine.ensure_numbers(2027)
+        sid = a.create_shipment(a.create_customer("Early January"))
+        a.sync()
+        refs = [r["ref"] for r in a.rows("SELECT ref FROM shipments ORDER BY ref")][-2:]
+        self.assertTrue(refs[0].startswith("LBC-NBO-2026-") and refs[1] == "LBC-NBO-2027-000001", refs)
+        self.assertEqual(self.server(f"SELECT ref FROM shipments WHERE id = '{sid}'")[0]["ref"], "LBC-NBO-2027-000001")
+
     def test_two_companies_may_both_issue_reference_number_000001(self):
         self.cloud.company("X1", users={"x1-owner": "owner"})
         self.cloud.company("X2", users={"x2-owner": "owner"})

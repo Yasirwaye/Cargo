@@ -76,7 +76,8 @@ async function loadContext(env, dev, list) {
       .bind(t, ...(shipmentIds.length ? shipmentIds : ["-"]), ...(refs.length ? refs : ["-"])) : none,
     packageIds.length + shipmentIds.length ? env.DB.prepare(`SELECT * FROM shipment_packages WHERE tenant_id = ? AND (id IN (${placeholders(packageIds.length || 1)}) OR shipment_id IN (${placeholders(shipmentIds.length || 1)}))`)
       .bind(t, ...(packageIds.length ? packageIds : ["-"]), ...(shipmentIds.length ? shipmentIds : ["-"])) : none,
-    refs.length ? env.DB.prepare("SELECT year, block_start, block_end FROM number_blocks WHERE device_id = ? AND scope = 'shipment'").bind(dev.device_id) : none,
+    refs.length ? env.DB.prepare("SELECT year, block_start, block_end FROM number_blocks WHERE scope = 'shipment' AND (device_id = ?1 OR device_id IN (SELECT device_id FROM devices WHERE tenant_id = ?2 AND branch_id = ?3 AND status = 'REVOKED'))")
+      .bind(dev.device_id, dev.tenant_id, dev.branch_id) : none,
     shipmentIds.length ? env.DB.prepare(`SELECT shipment_id, amount_minor, currency, method FROM payments WHERE tenant_id = ? AND shipment_id IN (${placeholders(shipmentIds.length)}) AND entry_type = 'payment' AND created_at >= ?`)
       .bind(t, ...shipmentIds, new Date(Date.now() - rules.duplicate_payment_minutes * 60000).toISOString()) : none,
     reversedIds.length ? env.DB.prepare(`SELECT p.id, p.shipment_id, p.amount_minor, p.currency, p.entry_type, (SELECT count(*) FROM payments r WHERE r.reverses_payment_id = p.id) AS reversals FROM payments p WHERE p.tenant_id = ? AND p.id IN (${placeholders(reversedIds.length)})`)
