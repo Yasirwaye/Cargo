@@ -4,6 +4,7 @@ from PySide6.QtWidgets import QComboBox, QLineEdit, QScrollArea, QSplitter, QVBo
 from database.queries import manifests, reference, shipments
 from database.queries.permissions import NotAllowed
 from ui.dialogs.manifest_dialogs import UnlockDialog
+from ui.dialogs.print_dialogs import PrintDialog
 from ui.dialogs.shipment_dialogs import CarrierDialog, ChargeDialog, PackageDialog, PaymentDialog, ReverseDialog
 from ui.styles.theme_engine import show_error, show_info
 from ui.tabs.common import STATUS_NAMES, fill_table, fit_height, make_table, money, selected_id, when
@@ -155,6 +156,12 @@ class ShipmentsTab(QWidget):
         carrier_button.setEnabled(not s["frozen"])
         box.addLayout(row(carrier_button, 1))
         self.detail_layout.addWidget(frame)
+
+        frame, box = panel("Print")
+        box.addLayout(row(button("Labels...", lambda: self.print_doc("label"), "secondary"), button("Master label...", lambda: self.print_doc("master_label"), "quiet"),
+                          button("Consignment note...", lambda: self.print_doc("consignment_note"), "quiet"), button("Invoice...", lambda: self.print_doc("invoice"), "quiet"),
+                          button("Receipt of selected payment...", lambda: self.print_doc("receipt"), "quiet"), 1))
+        self.detail_layout.addWidget(frame)
         self.detail_layout.addStretch()
         for widget in self.detail.findChildren(QWidget):
             if not can_edit and widget.objectName() in ("secondary", "quiet") and hasattr(widget, "setEnabled"):
@@ -211,6 +218,19 @@ class ShipmentsTab(QWidget):
             show_error(self, "Record this step", str(error))
             return
         self._done()
+
+    def print_doc(self, doc_type: str) -> None:
+        entity = self.shown["id"]
+        if doc_type == "receipt":
+            entity = selected_id(self.pay_table)
+            if not any(p["id"] == entity and p["entry_type"] == "payment" for p in self.shown["payments"]):
+                show_info(self, "Receipt", "Select a payment (not a reversal) in the Money table first.")
+                return
+        packages = [p for p in self.shown["packages"] if not p["voided_at"]]
+        dialog = PrintDialog(self.ctx, self.window.user, doc_type, entity, packages=packages, parent=self)
+        if dialog.exec():
+            self.window.data_changed()
+            show_info(self, "Print", f"{'Saved' if dialog.pdf_path or dialog.printer.currentData() == '__pdf__' else 'Sent to the printer'}: {dialog.result['pages']} page(s).")
 
     def unlock(self) -> None:
         if UnlockDialog(self.ctx, self.window.user, self.shown, self).exec():

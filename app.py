@@ -59,9 +59,16 @@ def selftest() -> int:
     window = MainWindow(ctx)                                     # the real screens, so a missing Qt plugin, icon or style would show up here
     SignInDialog(ctx, window)
     assert not window.grab().isNull()
+    from printing import render, samples, sheet            # fonts bundled, and a label really draws
+    assert sheet.load_fonts(), "the bundled fonts did not load"
+    label = render.to_images(samples.label(1))[0]
+    assert not label.isNull() and label.width() > 700
+    from database.init_db import latest_version
+    with ctx.db.get_db() as conn:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == latest_version() >= 4
     assert ctx.db.integrity_ok() and not ctx.db.path.read_bytes().startswith(b"SQLite format 3")
     print(json.dumps({"selftest": "ok", "version": config.APP_VERSION, "frozen": bool(getattr(sys, "frozen", False)), "driver": driver.driver.__name__,
-                      "key_protection": keystore.BACKEND, "rules": len(RULES["transitions"]), "database_encrypted": True}))
+                      "key_protection": keystore.BACKEND, "rules": len(RULES["transitions"]), "database_encrypted": True, "fonts": True, "schema_version": latest_version()}))
     return 0
 
 

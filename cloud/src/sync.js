@@ -510,6 +510,18 @@ const planners = {
     return done(statements);
   },
 
+  "print.record"(env, dev, m, ctx, actor) {
+    const d = m.data || {};
+    if (!["label", "master_label", "consignment_note", "receipt", "invoice", "manifest"].includes(d.doc_type)) return reject("Unknown document type.");
+    if (!["original", "reprint"].includes(d.kind) || !["printer", "pdf"].includes(d.destination) || !["sent", "failed"].includes(d.status)) return reject("Bad print record.");
+    if (d.kind === "reprint" && !String(d.reason ?? "").trim()) return reject("A reprint needs a reason.");
+    if (!d.entity_id || typeof d.snapshot !== "string" || d.snapshot.length > 60000) return reject("The print record is missing its content or is too large.");
+    if (!Number.isInteger(d.copies) || d.copies < 1 || d.copies > 50) return reject("Bad number of copies.");
+    return done(insertRow(env, dev, "print_jobs", { id: m.id, tenant_id: dev.tenant_id, branch_id: dev.branch_id, doc_type: d.doc_type, entity_id: String(d.entity_id), entity_ref: String(d.entity_ref ?? ""),
+      kind: d.kind, reason: String(d.reason ?? ""), copies: d.copies, destination: d.destination, printer_name: String(d.printer_name ?? ""), status: d.status, error: String(d.error ?? "").slice(0, 300),
+      snapshot: d.snapshot, printed_by: actor.id, created_at: nowIso() }));
+  },
+
   "review.resolve"(env, dev, m, ctx, actor) {
     const item = ctx.reviews.get(m.id);
     if (!item) return reject("Unknown review item.");

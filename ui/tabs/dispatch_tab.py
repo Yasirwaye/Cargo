@@ -4,6 +4,7 @@ from PySide6.QtWidgets import QComboBox, QSplitter, QVBoxLayout, QWidget
 from database.queries import manifests
 from database.queries.permissions import NotAllowed
 from ui.dialogs.manifest_dialogs import HandoverDialog, NewManifestDialog
+from ui.dialogs.print_dialogs import PrintDialog
 from ui.styles.theme_engine import show_error, show_info
 from ui.tabs.common import clear_layout, fill_table, make_table, selected_id, when
 from ui.widgets import button, label, page_layout, panel, row
@@ -88,6 +89,7 @@ class DispatchTab(QWidget):
             self.detail_layout.addLayout(row(button("Hand over to the carrier...", self.hand_over, "primary"),
                                              *( [button("Re-open (manager)", self.reopen, "quiet")] if role in ("owner", "manager") else [] ), 1))
             self.detail_layout.addWidget(label("Once handed over, the shipments' carrier, tracking, weights and sizes are locked.", "caption"))
+        self.detail_layout.addLayout(row(button("Print manifest...", self.print_manifest, "secondary"), 1))
         self.detail_layout.addStretch()
         if not can_edit:
             for widget in self.detail.findChildren(QWidget):
@@ -116,6 +118,12 @@ class DispatchTab(QWidget):
         for r in range(self.list.rowCount()):
             if self.list.item(r, 0).data(Qt.ItemDataRole.UserRole) == manifest_id:
                 self.list.selectRow(r)
+
+    def print_manifest(self) -> None:
+        dialog = PrintDialog(self.ctx, self.window.user, "manifest", self.shown["id"], parent=self)
+        if dialog.exec():
+            self.window.data_changed()
+            show_info(self, "Print", f"{dialog.result['pages']} page(s) done.")
 
     def add_shipment(self) -> None:
         if self.ready.currentData():

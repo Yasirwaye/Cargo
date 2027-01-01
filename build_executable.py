@@ -17,7 +17,7 @@ DIST = ROOT / "dist"
 NAME = "Labuuh Cargo"
 SEPARATOR = ";" if platform.system() == "Windows" else ":"
 LICENSES = ROOT / "build" / "licenses"
-DATA = [("database/*.sql", "database"), ("cloud/rules.json", "cloud"), ("ui/styles/icons", "ui/styles/icons"), ("build/licenses", "licenses")]
+DATA = [("database/*.sql", "database"), ("database/upgrades/*.sql", "database/upgrades"), ("printing/fonts", "printing/fonts"), ("cloud/rules.json", "cloud"), ("ui/styles/icons", "ui/styles/icons"), ("build/licenses", "licenses")]
 QT_PACKAGES = {"pyside6-essentials", "shiboken6"}   # their licence is in licenses/, not in the packages
 
 

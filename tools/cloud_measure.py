@@ -70,7 +70,7 @@ def read_tail(path):
 
 
 def purge():
-    tables = ["audit_log", "change_log", "handovers", "manifest_items", "manifests", "cash_exchanges", "reference_items", "shipment_events", "payments", "shipment_charges", "shipment_packages", "shipments", "customers", "review_items", "users", "enrolment_codes", "number_blocks", "exchange_rates"]
+    tables = ["audit_log", "change_log", "print_jobs", "handovers", "manifest_items", "manifests", "cash_exchanges", "reference_items", "shipment_events", "payments", "shipment_charges", "shipment_packages", "shipments", "customers", "review_items", "users", "enrolment_codes", "number_blocks", "exchange_rates"]
     sql = [f"DELETE FROM licenses WHERE device_id IN (SELECT device_id FROM devices WHERE tenant_id = '{TENANT}');",
            f"DELETE FROM mutations WHERE device_id IN (SELECT device_id FROM devices WHERE tenant_id = '{TENANT}');"]
     sql += [f"DELETE FROM {t} WHERE tenant_id = '{TENANT}';" for t in tables]
@@ -143,6 +143,26 @@ def _smoke(Pc, admin):
                    "the handover reached the first PC and locked the shipment": handed["derived_status"] == "HANDED_TO_CARRIER" and bool(handed["locked_at"]),
                    "a locked shipment cannot be edited": refused_locally,
                    "both PCs hold identical data after the manifest": a.digest() == b.digest(), "nothing refused after the manifest": a.engine.pending() == 0 and b.engine.pending() == 0})
+    # --- printing: a PDF is written, the print is recorded, the other PC sees it and a reprint needs a reason ---
+    import tempfile
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+    from printing import service
+    _app = QApplication.instance() or QApplication([])
+    who = {"id": ids["counter"], "name": "Smoke Counter"}
+    pdf = str(Path(tempfile.mkdtemp()) / "invoice.pdf")
+    printed = service.print_document(a.db, who, "invoice", second["id"], pdf_path=pdf)
+    a.sync()
+    b.sync()
+    try:
+        service.print_document(b.db, who, "invoice", second["id"], pdf_path=pdf)
+        needs_reason = False
+    except service.NeedReason:
+        needs_reason = True
+    checks.update({"an invoice PDF was written and recorded as the original": printed["status"] == "sent" and printed["kind"] == "original" and Path(pdf).stat().st_size > 1000,
+                   "the other PC sees the print in its history": len(service.history(b.db, "invoice", second["id"])) == 1,
+                   "a reprint on the other PC needs a reason": needs_reason,
+                   "both PCs hold identical data after printing": a.digest() == b.digest()})
     for name, ok in checks.items():
         print(("PASS  " if ok else "FAIL  ") + name)
     if not all(checks.values()):

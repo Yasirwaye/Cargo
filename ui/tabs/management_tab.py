@@ -8,6 +8,7 @@ from database.queries import payments, rates
 from database.queries.permissions import NotAllowed
 from sync import problems
 from ui.dialogs.list_dialogs import ListsDialog, SwapDialog
+from ui.dialogs.print_dialogs import HistoryDialog, PrintSettingsDialog
 from ui.styles.theme_engine import show_error, show_info
 from ui.tabs.common import money, when
 from ui.widgets import button, colour, label, page_layout, panel, row
@@ -64,6 +65,11 @@ class ManagementTab(QWidget):
         inner.addWidget(label("Every computer uses this rate when a customer pays in the other currency. Set it each morning.", "caption"))
         layout.addWidget(self.rate_frame)
 
+        self.print_frame, inner = panel("Printing")
+        inner.addWidget(label("Choose the printer and paper for labels and A4 pages on this computer, print a test page, and see what has been printed.", "caption"))
+        inner.addLayout(row(button("Printing settings...", self.print_settings, "secondary"), button("Print history...", self.print_history, "secondary"), 1))
+        layout.addWidget(self.print_frame)
+
         self.lists_frame, inner = panel("Lists staff choose from")
         inner.addWidget(label("Carriers, content categories (with their warnings), payment methods and packaging types. Changes reach every computer.", "caption"))
         inner.addLayout(row(button("Edit the lists...", self.edit_lists, "secondary"), 1))
@@ -111,6 +117,12 @@ class ManagementTab(QWidget):
         for person in ctx.accounts.users():
             if person["id"] != user.get("id") and (user.get("role") == "owner" or person["role"] != "owner"):
                 self.staff.addItem(f"{person['name']} ({person['role']})", person["id"])
+
+    def print_settings(self) -> None:
+        PrintSettingsDialog(self.ctx, self.window.user, self).exec()
+
+    def print_history(self) -> None:
+        HistoryDialog(self.ctx, self.window.user, self).exec()
 
     def edit_lists(self) -> None:
         ListsDialog(self.ctx, self.window.user, self).exec()

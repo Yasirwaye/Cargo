@@ -11,8 +11,9 @@ source .venv/bin/activate
 
 | What | Command | Takes | Should end with |
 |---|---|---|---|
-| Everything in the app (sync, money, shipments, manifests, screens, licence, owner dashboard) | `QT_QPA_PLATFORM=offscreen python -m unittest discover -s tests -t . -v` | ~2 min | `OK` (about 140 tests) |
-| Only the newest work: lists, cash exchange, manifests, lock | `QT_QPA_PLATFORM=offscreen python -m unittest tests.test_phase2b tests.test_phase2b_screens -v` | ~20 s | `OK` (23 tests) |
+| Everything in the app (sync, money, shipments, manifests, screens, licence, owner dashboard) | `QT_QPA_PLATFORM=offscreen python -m unittest discover -s tests -t . -v` | ~2 min | `OK` (about 165 tests) |
+| Only lists, cash exchange, manifests, lock | `QT_QPA_PLATFORM=offscreen python -m unittest tests.test_phase2b tests.test_phase2b_screens -v` | ~20 s | `OK` (23 tests) |
+| Only printing: barcodes scanned back from the rendered pages, PDFs, reprints, history, screens | `QT_QPA_PLATFORM=offscreen python -m unittest tests.test_printing tests.test_printing_sync tests.test_printing_screens -v` | ~30 s | `OK` (24 tests) |
 | The Phase 0 prototype | `python -m unittest discover -s phase0 -t . -p "test_*.py"` | ~1 min | `OK` (53 tests) |
 | The local database and the cloud database have the same shape | `python tools/build_cloud_schema.py --check` | 1 s | no output, exit 0 |
 | The packaged program starts (what the installer build runs) | `python app.py --selftest` | 3 s | one line of JSON with `"selftest": "ok"` |
@@ -40,6 +41,19 @@ This starts a local server, makes a demo company ("Demo Cargo Ltd", Nairobi) wit
 4. **Manifest and handover** (window 1, *Demo Warehouse*): Dispatch > *New manifest...* > DHL > select it > *Add to manifest* (the two packed DHL shipments are offered; the Aramex one is not, because a manifest is for one carrier) > *Seal the manifest*. Both shipments now say "On manifest" and their carrier/weights are frozen. In window 2 the same manifest appears. *Hand over to the carrier...*: type 5 parcels counted and you are told the count does not match; type 2 and a driver name and it is recorded.
 5. **The lock** (either window, open a handed-over shipment): a "LOCKED since the handover" notice, and the carrier and package buttons are greyed out. As *Demo Manager*: *Unlock (manager)...* asks for a reason; then the carrier can be corrected, and *Lock again* locks it.
 6. **Two computers disagree**: make two draft DHL manifests (one in each window), add the same shipment to each before either window has synced. The second one to reach the server is refused, *Management* lists why under "Changes that could not be saved", and that window's manifest is put back to the server's version.
+
+## 2b. Look at the printed pages without a printer
+
+```bash
+python -m printing.cli --sample label --pdf label.pdf        # 3 sample 100 x 150 mm labels, one page each
+python -m printing.cli --sample note --pdf note.pdf          # consignment note, 2 copies (customer and office)
+python -m printing.cli --sample receipt --pdf receipt.pdf    # also: invoice, manifest, master
+python -m printing.cli --sample label --png label.png --reprint     # a picture, with the REPRINT mark
+open label.pdf note.pdf receipt.pdf
+python tools/pdf_info.py label.pdf note.pdf                  # page count and page size in mm
+```
+
+In the demo app (`python tools/demo.py`), open a shipment: the **Print** panel has *Labels..., Master label..., Consignment note..., Invoice..., Receipt of selected payment...*. Choose "Save as a PDF file...". Print the same thing twice: the second time says it is a REPRINT, asks for a reason, marks the page and draws it from the saved copy. *Management > Print history...* lists every print (also those from the other window) with *Reprint selected* and *Try the failed print again*. *Management > Printing settings...* chooses the printer and paper per document type, the label roll size, and prints a test page.
 
 ## 3. Check the deployed test server (internet needed)
 
