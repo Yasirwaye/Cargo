@@ -45,6 +45,7 @@
     "day.close": ["owner", "manager", "counter", "accountant"],
     "day.approve": ["owner", "manager"],
     "branch.update": ["owner", "manager"],
+    "row.restore": ["owner", "manager", "counter", "warehouse", "accountant"],
     "print.record": ["owner", "manager", "counter", "warehouse", "accountant"],
     "user.set_pin": ["owner", "manager", "counter", "warehouse", "accountant"]
   },
@@ -63,6 +64,8 @@
   "reason_required": ["ON_HOLD", "EXCEPTION", "CANCELLED", "RETURNED", "CLOSED_LOST"],
   "confirm_only": ["DELIVERED"],
   "aging_days_warning": 5,
+  "offline_days": 7,
+  "late_sync_hours": 72,
   "currencies": ["KES", "USD"],
   "duplicate_payment_minutes": 15,
   "max_mutations_per_push": 50,

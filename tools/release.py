@@ -14,6 +14,7 @@ import argparse
 import base64
 import hashlib
 import json
+import os
 import sys
 import urllib.error
 import urllib.request
@@ -24,7 +25,7 @@ from cryptography.hazmat.primitives import serialization
 
 HOME = Path.home()
 KEY_FILE = HOME / ".labuuh_cargo_license_server.key"
-TOKEN_FILE = HOME / ".labuuh_cargo_owner_token"
+TOKEN_FILE = Path(os.environ.get("LBC_OWNER_TOKEN_FILE") or HOME / ".labuuh_cargo_owner_token")      # point LBC_OWNER_TOKEN_FILE at another file to talk to another server
 
 
 def b64u(data: bytes) -> str:

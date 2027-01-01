@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from app_context import AppContext  # noqa: E402
-from database.queries import customers, rates, shipments  # noqa: E402
+from database.queries import customers, manifests, operations, payments, rates, shipments  # noqa: E402
 from sync.cycle import run_cycle  # noqa: E402
 from tests.cloud_fixture import PORT, URL, Cloud, admin_call, kill_strays  # noqa: E402
 
@@ -51,10 +51,58 @@ def seed(folder: Path, code: str, staff: dict) -> None:
     run_cycle(ctx)
 
 
+def seed_training(folder: Path, staff: dict) -> None:
+    """Forty made-up shipments in every state, for training sessions and for trying every screen."""
+    import random
+    rng = random.Random(7)
+    ctx = AppContext(folder, machine_id=machine_id(1))
+    counter, warehouse, manager = staff["counter"], staff["warehouse"], staff["manager"]
+    year = ctx.year()
+    package = lambda: {"weight_g": rng.randint(800, 9000), "length_mm": 400, "width_mm": 300, "height_mm": 250, "description": rng.choice(["Clothes", "Shoes", "Books", "Spare parts"]), "fragile": rng.random() < 0.2}  # noqa: E731
+    people = [customers.create_customer(ctx.db, counter, f"{n} {s}", f"07{rng.randint(10000000, 99999999)}") for n, s in
+              (("Ali", "Mohamed"), ("Fatuma", "Noor"), ("John", "Otieno"), ("Mary", "Wanjiru"), ("Hassan", "Abdi"), ("Grace", "Achieng"), ("Omar", "Farah"), ("Esther", "Kamau"))]
+    made = []
+    for i in range(40):
+        currency = "USD" if i % 6 == 0 else "KES"
+        charge = rng.choice([45000, 90000, 150000, 280000]) if currency == "KES" else rng.choice([4000, 9000, 15000])
+        country = rng.choice(["Somalia", "Somalia", "Uganda", "Tanzania", "United Arab Emirates"])
+        sid = shipments.create_shipment(ctx.db, counter, rng.choice(people), {"name": f"Recipient {i + 1}", "phone": "+252 61 000 0000", "address": "Main road", "city": "Mogadishu", "country": country},
+                                        [package() for _ in range(rng.randint(1, 3))], [{"kind": "freight", "amount_minor": charge}], currency, year=year, carrier=rng.choice(["DHL", "Aramex", "FedEx"]), tracking_no=f"TRN{1000 + i}")["id"]
+        made.append((sid, currency, charge))
+        if i % 3:
+            payments.record_payment(ctx.db, counter, sid, charge if i % 2 else charge // 2, currency, rng.choice(["cash", "mpesa"]), year=year)
+    for n, (sid, _, _) in enumerate(made):
+        stage = n % 8
+        if stage >= 1:
+            operations.receive(ctx.db, warehouse, sid)
+        if stage >= 2:
+            packed = shipments.get_shipment(ctx.db, sid)
+            operations.pack(ctx.db, warehouse, sid, [{k: p[k] for k in ("id", "weight_g", "length_mm", "width_mm", "height_mm")} for p in packed["packages"]], "Packed for training")
+        if stage == 7:
+            operations.hold(ctx.db, warehouse, sid, "Customer asked to wait")
+    for carrier in ("DHL", "Aramex"):
+        ready = manifests.ready_for(ctx.db, carrier)[:3]
+        if ready:
+            man = manifests.create(ctx.db, warehouse, carrier, year=year)
+            for s in ready:
+                manifests.add_shipment(ctx.db, warehouse, man["id"], s["id"])
+            manifests.seal(ctx.db, warehouse, man["id"])
+            if carrier == "DHL":
+                manifests.dispatch(ctx.db, warehouse, man["id"], "Courier Joe", "ID 123", packages_counted=man_count(ctx, man["id"]))
+                for s in ready[:1]:
+                    operations.confirm_delivery(ctx.db, counter, s["id"], "Amina Hassan", rates.business_date(), "Practice delivery")
+    run_cycle(ctx)
+
+
+def man_count(ctx, manifest_id: str) -> int:
+    return manifests.get_manifest(ctx.db, manifest_id)["packages"]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--pcs", type=int, default=2, help="how many app windows (computers) to open")
     parser.add_argument("--empty", action="store_true", help="do not add sample shipments")
+    parser.add_argument("--training", action="store_true", help="40 made-up shipments in every state, for training (docs/TRAINING-KIT.md)")
     args = parser.parse_args()
 
     signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))      # a stop request also shuts the server down cleanly
@@ -72,6 +120,9 @@ def main() -> int:
         if not args.empty:
             print("Adding sample shipments...")
             seed(work / "pc1", codes[0], staff)
+            if args.training:
+                print("Adding training data...")
+                seed_training(work / "pc1", staff)
         for n in range(args.pcs):
             env = {**os.environ, "LBC_DATA_DIR": str(work / f"pc{n + 1}"), "LBC_SERVER": URL, "LBC_MACHINE_ID": machine_id(n + 1), "LBC_ENROL_CODE": codes[n]}
             processes.append(subprocess.Popen([sys.executable, str(ROOT / "app.py")], env=env, cwd=ROOT))

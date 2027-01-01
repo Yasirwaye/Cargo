@@ -7,7 +7,7 @@ import { licenceAnswer } from "./license.js";
 import { json } from "./lib.js";
 import { audit, blocks, devices, pull, push, row } from "./sync.js";
 import { manageViewers, viewer } from "./viewer.js";
-import { minimumVersion, olderThan, versionAnswer } from "./releases.js";
+import { minimumVersion, olderThan, recoveryState, versionAnswer } from "./releases.js";
 
 export default {
   async fetch(request, env) {
@@ -19,6 +19,8 @@ export default {
     if (url.pathname.startsWith("/api/v1/view/")) return viewer(env, request, url);                      // can only read
     if (request.method === "POST" && url.pathname === "/api/v1/enroll") return enroll(env, request);   // needs a one-time code
     const bodyText = request.method === "GET" ? "" : await request.text();
+    if (bodyText.length > 1_000_000) return json(413, { message: "That request is far too large." });
+    if (bodyText && !/^\s*[\[{]/.test(bodyText)) return json(400, { message: "That request is not valid." });
     const auth = await authenticate(env, request, bodyText);
     if (auth.response) return auth.response;
     const dev = auth.device;
@@ -34,6 +36,7 @@ export default {
     if (request.method === "GET" && url.pathname === "/api/v1/devices") return devices(env, dev);
     if (request.method === "GET" && url.pathname === "/api/v1/audit") return audit(env, url, dev);
     if (request.method === "GET" && url.pathname === "/api/v1/version") return versionAnswer(env);
+    if (request.method === "GET" && url.pathname === "/api/v1/recovery") return json(200, await recoveryState(env));
     if (url.pathname === "/api/v1/viewers" || url.pathname === "/api/v1/viewers/status") return manageViewers(env, request, url, dev, bodyText);
     if (request.method === "GET" && url.pathname === "/api/v1/license") return licenceAnswer(env, dev);
     return json(404, { message: "Not found" });

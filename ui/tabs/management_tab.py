@@ -45,7 +45,8 @@ class ManagementTab(QWidget):
         inner.addWidget(self.backups)
         inner.addLayout(row(button("Back up now", self.back_up_now, "secondary"), button("Export all my data...", window.export_data, "secondary"), 1))
         inner.addWidget(label("If this computer is failing, save the changes it has not sent yet to a file, and load that file on the replacement computer.", "caption"))
-        inner.addLayout(row(button("Save unsent changes...", self.save_unsent, "secondary"), button("Load unsent changes...", self.load_unsent, "secondary"), button("Restore a backup...", self.restore, "quiet"), 1))
+        inner.addLayout(row(button("Save unsent changes...", self.save_unsent, "secondary"), button("Load unsent changes...", self.load_unsent, "secondary"), button("Restore a backup...", self.restore, "quiet"),
+                            button("Re-send all my data to the server...", self.reseed, "quiet"), 1))
         layout.addWidget(frame)
 
         self.refused_frame, inner = panel("Changes that could not be saved")
@@ -172,6 +173,25 @@ class ManagementTab(QWidget):
         import sys
         if sys.platform == "win32":
             os.startfile(path.parent)  # noqa: S606  (opens the folder, so the person starts the installer themselves)
+
+    def reseed(self) -> None:
+        from PySide6.QtWidgets import QMessageBox
+        from sync import reseed
+        from sync.http import Locked, Offline, Refused
+        try:
+            state = reseed.status(self.ctx.api)
+        except (Offline, Locked, Refused) as error:
+            show_error(self, "Re-send", f"This needs the internet: {error}")
+            return
+        if not state["reseed_open"]:
+            show_info(self, "Re-send", "The server is not accepting re-sent data. This is only used after the server's database was restored from a backup: your supplier opens a recovery window first.")
+            return
+        ask = QMessageBox.question(self, "Re-send all my data", "Send every record on this computer back to the server? The server only adds what it is missing; nothing it already has is changed. It can take a few minutes.")
+        if ask != QMessageBox.StandardButton.Yes:
+            return
+        count = reseed.queue_all(self.ctx.db, self.window.user["id"])
+        show_info(self, "Re-send", f"{count} record(s) are queued and will be sent in the next few minutes.")
+        self.window.sync_now()
 
     def restore(self) -> None:
         dialog = RestoreDialog(self.ctx, self)

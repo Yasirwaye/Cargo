@@ -72,9 +72,35 @@ def selftest() -> int:
     return 0
 
 
+def data_check(make: bool) -> int:
+    """Used by the build to prove that installing a NEWER version over an older one keeps the data: --make-test-data writes a record into the data folder (LBC_DATA_DIR),
+    --check-test-data reads it back after the upgrade. Prints one line of JSON."""
+    import json
+    import uuid
+
+    from database.init_db import latest_version
+
+    ctx = AppContext(config.APP_DATA_DIR, machine_id="LBC-PC-0000-0002")
+    if make:
+        with ctx.db.get_db(write=True) as conn:
+            conn.execute("INSERT OR REPLACE INTO customers (id, tenant_id, branch_id, name, phone, phone_normalized, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)",
+                         ("00000000-0000-4000-8000-00000000c0de", "T", "B", "Kept across the upgrade", "0700000000", "254700000000", "2027-01-01T00:00:00Z", "2027-01-01T00:00:00Z"))
+            conn.execute("INSERT OR REPLACE INTO app_config (key, value) VALUES ('upgrade_marker', ?)", (str(uuid.uuid4()),))
+        print(json.dumps({"test_data": "made"}))
+        return 0
+    with ctx.db.get_db() as conn:
+        kept = conn.execute("SELECT name FROM customers WHERE id = '00000000-0000-4000-8000-00000000c0de'").fetchone()
+        version = conn.execute("PRAGMA user_version").fetchone()[0]
+    ok = bool(kept) and kept["name"] == "Kept across the upgrade" and ctx.db.integrity_ok() and version == latest_version()
+    print(json.dumps({"test_data": "kept" if ok else "LOST", "schema_version": version}))
+    return 0 if ok else 1
+
+
 def main() -> int:
     if "--selftest" in sys.argv:
         return selftest()
+    if "--make-test-data" in sys.argv or "--check-test-data" in sys.argv:
+        return data_check("--make-test-data" in sys.argv)
     app = QApplication(sys.argv)
     app.setApplicationName(config.APP_NAME)
     setup_logging()

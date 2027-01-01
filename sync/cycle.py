@@ -36,8 +36,16 @@ def run_cycle(ctx) -> CycleResult:
         elif state.can["create"]:
             report = ctx.engine.sync(ctx.year())
             result.rejected, result.pulled = len(report.rejected), report.pulled
-        elif state.can["view"]:
-            result.pulled = ctx.engine.pull()                 # read-only level: new data still arrives, nothing is sent
+        else:
+            with ctx.db.get_db() as conn:
+                waiting = outbox.pending_count(conn)
+            if waiting:                                       # locked: work made BEFORE the lock is still accepted by the server, work made after is refused
+                try:
+                    result.rejected = len(ctx.engine.push().rejected)
+                except Locked:
+                    pass
+            if state.can["view"]:
+                result.pulled = ctx.engine.pull()             # read-only level: new data still arrives
         result.online = ctx.licence.last_problem != "offline"
     except Locked:
         result.online, result.locked = True, True           # the server says locked: the PC keeps its changes

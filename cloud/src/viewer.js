@@ -46,7 +46,9 @@ const BALANCE = `(COALESCE((SELECT SUM(amount_minor) FROM shipment_charges WHERE
 export async function viewer(env, request, url) {
   if (request.method !== "GET" && url.pathname !== "/api/v1/view/login") return json(405, { message: "The phone viewer can only read." });
   if (url.pathname === "/api/v1/view/login") {
-    const { viewer_id: id, pin } = await request.json();
+    let parsed;
+    try { parsed = await request.json(); } catch (error) { return json(400, { message: "That request is not valid." }); }
+    const { viewer_id: id, pin } = parsed || {};
     const row = await env.DB.prepare("SELECT * FROM viewers WHERE id = ?1 AND status = 'ACTIVE'").bind(id || "").first();
     if (!row) return json(401, { message: "Wrong viewer or PIN." });
     if (row.locked_until && row.locked_until > nowIso()) return json(429, { message: "Too many wrong tries. Try again in 15 minutes." });

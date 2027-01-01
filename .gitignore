@@ -14,3 +14,5 @@ phase0/_work/
 phase0/cloud/wrangler.deploy.jsonc
 cloud/wrangler.deploy.jsonc
 tests/_work/
+
+cloud/wrangler.deploy.prod.jsonc

@@ -1,11 +1,38 @@
-# Testing what has been built so far (from the terminal)
+# Testing the whole system (from the terminal)
 
-Everything below is run on your Mac from the project folder. Nothing here touches Windows; the Windows `.exe` check comes at the end from the GitHub Actions installer.
+Everything runs on your Mac from the project folder. Nothing here changes your real company data.
 
 ```bash
 cd ~/labuuh_cargo
 source .venv/bin/activate
 ```
+
+## 0. The two commands you need most
+
+| What | Command |
+|---|---|
+| **Check everything at once** (~8 minutes; prints PASSED or FAILED for each part and a final line) | `python tools/check_all.py` |
+| **Open the real app on this Mac** with a practice company, two windows (two computers) and 40 practice shipments | `python tools/demo.py --training` |
+
+`python tools/demo.py --training` starts a private server on this Mac, makes "Demo Cargo Ltd" with five staff (Demo Owner, Demo Manager, Demo Counter, Demo Warehouse, Demo Accountant) and opens **two app windows**. The first time each person signs in they choose a PIN (for example 7391; 1234 and 0000 are refused). Close both windows to finish: everything is deleted. Useful extras: `--pcs 3` (three windows), `--empty` (no practice data). The phone page for the demo is `http://127.0.0.1:8788/view` (make a viewer first: Management > Phone viewers, with the Demo Manager).
+
+Other ways to open it:
+- `python app.py`: the real app with YOUR data folder (`~/.labuuh_cargo`) against the **test server**; it asks for a one-time code the first time (make one: `python tools/enrol_code.py --server https://labuuh-cargo-test.yasirwaye.workers.dev --company labuuh-test --label "My Mac"`).
+- A second copy on the same Mac: `LBC_DATA_DIR=/tmp/pc2 LBC_MACHINE_ID=LBC-PC-ABCD-0002 python app.py`.
+
+### What to try (a 30-minute manual test; the UAT script `docs/UAT-SCRIPT.md` has the full list)
+1. Sign in as *Demo Counter* in window 1, register a shipment, pay more than it costs (see the change message), print the labels to a PDF, print them again (REPRINT needs a reason).
+2. In window 2 as *Demo Warehouse*: the shipment appears within a minute. Operations > Receive > Weigh and pack. Dispatch > New manifest > add > Seal > Hand over (type a wrong count first). Try to edit the carrier: locked.
+3. As *Demo Manager*: unlock with a reason; Reports (all six, export one to CSV); Review; Management > Staff, Company details, Printing settings (test page), Activity log, Computers, Phone viewers, Back up now, Restore.
+4. *Demo Counter* Day closing: count each currency; a *different* person approves (Demo Manager).
+5. **Offline** cannot be tried in the demo (both windows talk to a server on this same Mac, so switching Wi-Fi off changes nothing). Try it with the real app against the test server (`python app.py`): turn Wi-Fi off, register a shipment ("Offline, 1 waiting"), turn Wi-Fi on ("Synced"). The automated tests cut the connection thousands of times (`tools/soak.py`).
+
+## Installing and testing on Windows (after this Mac test)
+1. Open `https://github.com/Yasirwaye/Cargo/actions`, click the newest green **Build installer** run, download the artifact **LabuuhCargo-Windows-installer** (a zip), unzip it, copy `LabuuhCargo-Setup-0.1.0.exe` to the Windows computer (USB stick or email to yourself).
+2. Run it. Windows shows "Windows protected your PC" (the program is not code-signed yet): **More info > Run anyway**.
+3. Make a one-time code on this Mac: `python tools/enrol_code.py --server https://labuuh-cargo-test.yasirwaye.workers.dev --company labuuh-test --label "Windows laptop"`. Open **Labuuh Cargo** on Windows, leave the server address, type the code.
+4. The test company's staff are "Test ..." people (no PINs yet: each chooses a PIN at first sign-in). Follow `docs/UAT-SCRIPT.md`, printing to "Microsoft Print to PDF" if no real printer is attached.
+5. On Windows also check: the program survives closing and reopening with the data intact; the printers list shows your printers (Management > Printing settings); the phone page opens at `https://labuuh-cargo-test.yasirwaye.workers.dev/view` with a viewer made in the app.
 
 ## 1. The automated tests
 
@@ -15,6 +42,11 @@ source .venv/bin/activate
 | Only lists, cash exchange, manifests, lock | `QT_QPA_PLATFORM=offscreen python -m unittest tests.test_phase2b tests.test_phase2b_screens -v` | ~20 s | `OK` (23 tests) |
 | Only Phase 4 (weigh and pack, holds, delivery, custody, day closing) | `QT_QPA_PLATFORM=offscreen python -m unittest tests.test_phase4 tests.test_phase4_screens -v` | ~25 s | `OK` (12 tests) |
 | Only Phase 5 (reports checked against raw records, CSV files, staff, company details, activity log, restore, export) | `QT_QPA_PLATFORM=offscreen python -m unittest tests.test_reports tests.test_phase5 tests.test_phase5_screens -v` | ~30 s | `OK` (20 tests) |
+| Security checklist (branch and company isolation, forged licences, limits, secrets, script injection) | `QT_QPA_PLATFORM=offscreen python -m unittest tests.test_security -v` | ~10 s | `OK` (11 tests) |
+| Recovery: server restored from a backup, lock while offline, 7-day offline sign-in limit | `QT_QPA_PLATFORM=offscreen python -m unittest tests.test_recovery -v` | ~30 s | `OK` (6 tests) |
+| The UAT script walked through by machine on two computers | `QT_QPA_PLATFORM=offscreen python -m unittest tests.test_uat_flow -v` | ~5 s | `OK` |
+| Speed with 10,000 shipments | `python tools/perf.py 10000` | ~15 s | `All fast enough.` |
+| A soak run: many computers, random work, a flaky network | `python tools/soak.py 10 20` (10 minutes, 20 computers) | as long as asked | `Soak finished: ... no lost or doubled records` |
 | Only Phase 6 (phone viewer, viewer accounts, licence and feature switches, releases, minimum version, backup pages) | `QT_QPA_PLATFORM=offscreen python -m unittest tests.test_phase6 tests.test_phase6_screens -v` | ~50 s | `OK` (15 tests) |
 | The phone page's own script against a fake browser | `node tests/js/viewer_page_smoke.js cloud/src/viewer.html` | 1 s | `viewer page smoke ok` |
 | Only printing: barcodes scanned back from the rendered pages, PDFs, reprints, history, screens | `QT_QPA_PLATFORM=offscreen python -m unittest tests.test_printing tests.test_printing_sync tests.test_printing_screens -v` | ~30 s | `OK` (24 tests) |

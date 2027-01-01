@@ -409,22 +409,24 @@ class ResilienceTests(SyncBase):
         self.assertEqual(a.engine.pending(), 0)
         self.assertEqual(a.rows("SELECT state FROM outbox WHERE mutation_id = ?", (report.rejected[0][0],))[0]["state"], "rejected")
 
-    def test_a_locked_pc_keeps_its_changes_and_sends_them_after_the_unlock(self):
+    def test_a_locked_pc_cannot_get_new_numbers_but_still_delivers_what_it_made_before_the_lock(self):
         a = self.pc()
         a.engine.ensure_numbers(2026)
         sid = self.shipment(a)
         a.add_payment(sid, 150_000)
-        self.cloud.execute(f"UPDATE licenses SET expires_at = '2020-01-01' WHERE device_id = '{a.device_id}';")      # the payment is overdue
-        with self.assertRaises(Locked):
-            a.engine.push()
+        time.sleep(1.2)
+        self.cloud.execute(f"UPDATE licenses SET status = 'LOCKED', locked_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE device_id = '{a.device_id}';")      # locked by the owner
         with self.assertRaises(Locked):
             a.api.request("POST", "/api/v1/blocks", {"scope": "shipment", "year": 2026})
         self.assertEqual(a.api.request("GET", "/api/v1/pull?since=0")["changes"] is not None, True, "a locked PC can still read")
-        self.assertEqual(a.engine.pending(), 4, "nothing may be lost")
-        self.cloud.execute(f"UPDATE licenses SET expires_at = '2099-01-01' WHERE device_id = '{a.device_id}';")      # the owner extends after payment
-        a.sync()
-        self.assertEqual(a.engine.pending(), 0)
+        self.assertEqual(a.engine.pending(), 4, "nothing is lost while it waits")
+        report = a.engine.push()                                                       # the work was made before the lock: it is accepted even now
+        self.assertEqual((a.engine.pending(), len(report.rejected)), (0, 0))
         self.assertEqual(self.server(f"SELECT count(*) AS n FROM payments WHERE shipment_id = '{sid}'")[0]["n"], 1)
+        time.sleep(1.2)
+        a.add_payment(sid, 1_000)                                                       # made after the lock: refused, and said so
+        self.assertEqual(len(a.engine.push().rejected), 1)
+        self.cloud.execute(f"UPDATE licenses SET status = 'ACTIVE', locked_at = NULL WHERE device_id = '{a.device_id}';")
 
     def test_the_licence_is_signed_by_the_server_and_verified_with_the_public_key_only(self):
         from datetime import date

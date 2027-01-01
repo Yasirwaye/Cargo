@@ -29,6 +29,13 @@ export async function minimumVersion(env) {                  // asked on every p
 }
 export const forgetMinimum = () => { cached = { at: 0, value: "0.0.0" }; };
 
+// The server's "epoch": a label that changes whenever the database is rebuilt from a backup, so every PC knows to fetch everything again.
+export async function recoveryState(env) {
+  const { results } = await env.DB.prepare("SELECT key, value FROM platform_settings WHERE key IN ('epoch', 'reseed_until')").all();
+  const map = Object.fromEntries(results.map((r) => [r.key, r.value]));
+  return { epoch: map.epoch || "1", reseed_until: map.reseed_until || null, reseed_open: Boolean(map.reseed_until && map.reseed_until > nowIso()) };
+}
+
 export async function versionAnswer(env) {
   const latest = await env.DB.prepare("SELECT version, token FROM releases ORDER BY published_at DESC, rowid DESC LIMIT 1").first();
   return json(200, { latest: latest?.version || env.LATEST_VERSION || "0.1.0", minimum: await minimumVersion(env), release: latest?.token || null });

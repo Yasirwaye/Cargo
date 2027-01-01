@@ -2,8 +2,9 @@
 //
 // Design rule learned in Phase 0: the database is about 300 ms away from Nairobi, and a free Worker may make only 50 calls.
 // So a push is: ONE batch of reads  ->  every change decided IN MEMORY  ->  ONE batch of writes.
-import { isLocked } from "./auth.js";
+import { isLocked, lockMoment } from "./auth.js";
 import { json, nowIso, placeholders, rules } from "./lib.js";
+import { recoveryState } from "./releases.js";
 
 const REF = /^([A-Z]+)-([A-Z]+)-(\d{4})-(\d{6})$/;
 const reject = (detail) => ({ statements: [], result: { status: "rejected", detail } });
@@ -70,6 +71,7 @@ async function loadContext(env, dev, list) {
   const manifestNos = ids((m) => (m.op === "manifest.create" ? m.data?.manifest_no : null));
   const refItemIds = ids((m) => (m.op === "reference.upsert" ? m.id : null));
   const closeDates = ids((m) => (m.op === "day.close" ? m.data?.business_date : null)).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d));
+  const restoreTables = ids((m) => (m.op === "row.restore" ? m.data?.table : null)).filter((x) => rules.synced_tables.includes(x));
   const branchOps = list.some((m) => m.op === "branch.update");
   const ownerCheck = list.some((m) => m.op === "user.upsert");
   const closingIds = ids((m) => (m.op === "day.approve" ? m.id : null));
@@ -77,41 +79,47 @@ async function loadContext(env, dev, list) {
   const packageIds = ids((m) => (m.op === "package.upsert" ? m.id : null));
   const reversedIds = ids((m) => (m.op === "payment.add" ? m.data?.reverses_payment_id : m.op === "cash.exchange" ? m.data?.payment_id : null));
   const none = env.DB.prepare("SELECT 1 WHERE 0");
-  const t = dev.tenant_id;
+  const t = dev.tenant_id, b = dev.branch_id;          // every lookup is limited to THIS branch: a computer of another branch of the same company must not see or touch it
   const reviewIds = ids((m) => (m.op === "review.resolve" ? m.id : null));
   const ENTITY_TABLES = ["shipments", "shipment_packages", "customers", "shipment_events", "payments"];
   const entityAsks = list.filter((m) => m.op === "review.resolve" && ENTITY_TABLES.includes(m.data?.entity_table) && m.data?.entity_id)
     .map((m) => [m.data.entity_table, m.data.entity_id]);
-  const entityQueries = entityAsks.map(([table, id]) => env.DB.prepare(`SELECT * FROM ${table} WHERE id = ? AND tenant_id = ?`).bind(id, t));
-  const [seen, users, customers, shipments, packages, blocks, recentPayments, reversed, reviews, manifestRows, itemRows, refRows, closingRows, branchRows, ownerRows, ...rest] = await env.DB.batch([
+  const entityQueries = entityAsks.map(([table, id]) => env.DB.prepare(`SELECT * FROM ${table} WHERE id = ? AND tenant_id = ? AND branch_id = ?`).bind(id, t, b));
+  const [seen, users, customers, shipments, packages, blocks, recentPayments, reversed, reviews, manifestRows, itemRows, refRows, closingRows, branchRows, ownerRows, recoveryRows, ...rest] = await env.DB.batch([
     mutationIds.length ? env.DB.prepare(`SELECT mutation_id, result FROM mutations WHERE mutation_id IN (${placeholders(mutationIds.length)})`).bind(...mutationIds) : none,
     userIds.length ? env.DB.prepare(`SELECT * FROM users WHERE tenant_id = ? AND id IN (${placeholders(userIds.length)})`).bind(t, ...userIds) : none,
-    customerIds.length ? env.DB.prepare(`SELECT * FROM customers WHERE tenant_id = ? AND id IN (${placeholders(customerIds.length)})`).bind(t, ...customerIds) : none,
+    customerIds.length ? env.DB.prepare(`SELECT * FROM customers WHERE tenant_id = ? AND branch_id = ? AND id IN (${placeholders(customerIds.length)})`).bind(t, b, ...customerIds) : none,
     shipmentIds.length + refs.length ? env.DB.prepare(`SELECT * FROM shipments WHERE tenant_id = ? AND (id IN (${placeholders(shipmentIds.length || 1)}) OR ref IN (${placeholders(refs.length || 1)}))`)
       .bind(t, ...(shipmentIds.length ? shipmentIds : ["-"]), ...(refs.length ? refs : ["-"])) : none,
-    packageIds.length + shipmentIds.length ? env.DB.prepare(`SELECT * FROM shipment_packages WHERE tenant_id = ? AND (id IN (${placeholders(packageIds.length || 1)}) OR shipment_id IN (${placeholders(shipmentIds.length || 1)}))`)
-      .bind(t, ...(packageIds.length ? packageIds : ["-"]), ...(shipmentIds.length ? shipmentIds : ["-"])) : none,
+    packageIds.length + shipmentIds.length ? env.DB.prepare(`SELECT * FROM shipment_packages WHERE tenant_id = ? AND branch_id = ? AND (id IN (${placeholders(packageIds.length || 1)}) OR shipment_id IN (${placeholders(shipmentIds.length || 1)}))`)
+      .bind(t, b, ...(packageIds.length ? packageIds : ["-"]), ...(shipmentIds.length ? shipmentIds : ["-"])) : none,
     refs.length + manifestNos.length ? env.DB.prepare("SELECT scope, year, block_start, block_end FROM number_blocks WHERE scope IN ('shipment', 'manifest') AND (device_id = ?1 OR device_id IN (SELECT device_id FROM devices WHERE tenant_id = ?2 AND branch_id = ?3 AND status = 'REVOKED'))")
       .bind(dev.device_id, dev.tenant_id, dev.branch_id) : none,
-    shipmentIds.length ? env.DB.prepare(`SELECT shipment_id, amount_minor, currency, method FROM payments WHERE tenant_id = ? AND shipment_id IN (${placeholders(shipmentIds.length)}) AND entry_type = 'payment' AND created_at >= ?`)
-      .bind(t, ...shipmentIds, new Date(Date.now() - rules.duplicate_payment_minutes * 60000).toISOString()) : none,
-    reversedIds.length ? env.DB.prepare(`SELECT p.id, p.shipment_id, p.amount_minor, p.currency, p.entry_type, (SELECT count(*) FROM payments r WHERE r.reverses_payment_id = p.id) AS reversals, COALESCE(p.amount_in_shipment_ccy_minor, p.amount_minor) AS converted, (SELECT COALESCE(SUM(c.applied_in_shipment_ccy_minor), 0) FROM cash_exchanges c WHERE c.payment_id = p.id AND c.kind = 'change_given') AS changed FROM payments p WHERE p.tenant_id = ? AND p.id IN (${placeholders(reversedIds.length)})`)
-      .bind(t, ...reversedIds) : none,
-    reviewIds.length ? env.DB.prepare(`SELECT * FROM review_items WHERE tenant_id = ? AND id IN (${placeholders(reviewIds.length)})`).bind(t, ...reviewIds) : none,
-    manifestIds.length + manifestNos.length ? env.DB.prepare(`SELECT * FROM manifests WHERE tenant_id = ? AND (id IN (${placeholders(manifestIds.length || 1)}) OR manifest_no IN (${placeholders(manifestNos.length || 1)}))`)
-      .bind(t, ...(manifestIds.length ? manifestIds : ["-"]), ...(manifestNos.length ? manifestNos : ["-"])) : none,
-    manifestIds.length + shipmentIds.length ? env.DB.prepare(`SELECT * FROM manifest_items WHERE tenant_id = ? AND (manifest_id IN (${placeholders(manifestIds.length || 1)}) OR shipment_id IN (${placeholders(shipmentIds.length || 1)}))`)
-      .bind(t, ...(manifestIds.length ? manifestIds : ["-"]), ...(shipmentIds.length ? shipmentIds : ["-"])) : none,
+    shipmentIds.length ? env.DB.prepare(`SELECT shipment_id, amount_minor, currency, method FROM payments WHERE tenant_id = ? AND branch_id = ? AND shipment_id IN (${placeholders(shipmentIds.length)}) AND entry_type = 'payment' AND created_at >= ?`)
+      .bind(t, b, ...shipmentIds, new Date(Date.now() - rules.duplicate_payment_minutes * 60000).toISOString()) : none,
+    reversedIds.length ? env.DB.prepare(`SELECT p.id, p.shipment_id, p.amount_minor, p.currency, p.entry_type, (SELECT count(*) FROM payments r WHERE r.reverses_payment_id = p.id) AS reversals, COALESCE(p.amount_in_shipment_ccy_minor, p.amount_minor) AS converted, (SELECT COALESCE(SUM(c.applied_in_shipment_ccy_minor), 0) FROM cash_exchanges c WHERE c.payment_id = p.id AND c.kind = 'change_given') AS changed FROM payments p WHERE p.tenant_id = ? AND p.branch_id = ? AND p.id IN (${placeholders(reversedIds.length)})`)
+      .bind(t, b, ...reversedIds) : none,
+    reviewIds.length ? env.DB.prepare(`SELECT * FROM review_items WHERE tenant_id = ? AND branch_id = ? AND id IN (${placeholders(reviewIds.length)})`).bind(t, b, ...reviewIds) : none,
+    manifestIds.length + manifestNos.length ? env.DB.prepare(`SELECT * FROM manifests WHERE tenant_id = ? AND branch_id = ? AND (id IN (${placeholders(manifestIds.length || 1)}) OR manifest_no IN (${placeholders(manifestNos.length || 1)}))`)
+      .bind(t, b, ...(manifestIds.length ? manifestIds : ["-"]), ...(manifestNos.length ? manifestNos : ["-"])) : none,
+    manifestIds.length + shipmentIds.length ? env.DB.prepare(`SELECT * FROM manifest_items WHERE tenant_id = ? AND branch_id = ? AND (manifest_id IN (${placeholders(manifestIds.length || 1)}) OR shipment_id IN (${placeholders(shipmentIds.length || 1)}))`)
+      .bind(t, b, ...(manifestIds.length ? manifestIds : ["-"]), ...(shipmentIds.length ? shipmentIds : ["-"])) : none,
     refItemIds.length ? env.DB.prepare(`SELECT * FROM reference_items WHERE tenant_id = ? AND (id IN (${placeholders(refItemIds.length)}) OR list_name || '/' || code IN (${placeholders(refItemKeys.length)}))`).bind(t, ...refItemIds, ...refItemKeys) : none,
     closeDates.length + closingIds.length ? env.DB.prepare(`SELECT * FROM day_closings WHERE tenant_id = ? AND branch_id = ? AND (business_date IN (${placeholders(closeDates.length || 1)}) OR id IN (${placeholders(closingIds.length || 1)}))`)
       .bind(t, dev.branch_id, ...(closeDates.length ? closeDates : ["-"]), ...(closingIds.length ? closingIds : ["-"])) : none,
     branchOps ? env.DB.prepare("SELECT * FROM branches WHERE tenant_id = ? AND id = ?").bind(t, dev.branch_id) : none,
     ownerCheck ? env.DB.prepare("SELECT count(*) AS n FROM users WHERE tenant_id = ? AND role = 'owner' AND status = 'active'").bind(t) : none,
+    restoreTables.length ? env.DB.prepare("SELECT key, value FROM platform_settings WHERE key = 'reseed_until'") : none,
     ...entityQueries,
     ...closeDates.map((date) => expectedCashQuery(env, dev, date)),
+    ...restoreTables.map((tb) => env.DB.prepare(`SELECT name FROM pragma_table_info('${tb}')`)),
   ]);
+  const columnRows = rest.slice(entityQueries.length + closeDates.length);
   const entityRows = rest.slice(0, entityQueries.length);
+  const reseedUntil = recoveryRows.results[0]?.value || null;
   const expected = new Map(closeDates.map((date, i) => [date, rest[entityQueries.length + i].results]));
+  const foreign = new Set(shipments.results.filter((r) => r.branch_id !== b).map((r) => r.id));   // found by id or reference, but they belong to another branch
+  shipments.results = shipments.results.filter((r) => r.branch_id === b || !foreign.has(r.id));
   const packagesByNo = new Set(packages.results.map((p) => `${p.shipment_id}#${p.package_no}`));
   return {
     seen: new Map(seen.results.map((r) => [r.mutation_id, r.result])),
@@ -130,6 +138,8 @@ async function loadContext(env, dev, list) {
     manifestItems: new Map(itemRows.results.map((r) => [r.id, r])),
     closings: new Map(closingRows.results.map((r) => [r.id, r])),
     branch: branchRows.results[0] || null,
+    recovery: { reseed_open: Boolean(reseedUntil && reseedUntil > nowIso()) },
+    tableColumns: new Map(restoreTables.map((tb, i) => [tb, columnRows[i].results.map((r) => r.name)])),
     owners: ownerRows.results[0]?.n ?? 0,
     expected,
     refItems: new Map(refRows.results.map((r) => [r.id, r])),
@@ -613,6 +623,21 @@ const planners = {
     return done(guardedUpdate(env, dev, "branches", branch, changes));
   },
 
+  "row.restore"(env, dev, m, ctx, actor) {                 // disaster recovery only: put back a row the restored server lost. Never changes a row that exists.
+    const d = m.data || {};
+    if (!ctx.recovery.reseed_open) return reject("The server is not accepting re-sent data right now. Ask your supplier to open the recovery window.");
+    if (!rules.synced_tables.includes(d.table) || !d.row || typeof d.row !== "object") return reject("Unknown table.");
+    const row = d.row, columns = ctx.tableColumns.get(d.table);
+    if (!columns || !row.id || row.tenant_id !== dev.tenant_id || row.branch_id !== dev.branch_id) return reject("That row does not belong to this branch.");
+    const keys = Object.keys(row);
+    if (keys.some((k) => !columns.includes(k))) return reject("That row has columns this server does not know.");
+    const table = d.table;
+    return done([
+      env.DB.prepare(`INSERT INTO ${table} (${keys.join(",")}) SELECT ${placeholders(keys.length)} WHERE NOT EXISTS (SELECT 1 FROM ${table} WHERE id = ?${keys.length + 1})`).bind(...keys.map((k) => row[k]), row.id),
+      env.DB.prepare("INSERT INTO change_log (tenant_id, branch_id, tbl, row_id, op, data) SELECT ?1,?2,?3,?4,'upsert',?5 WHERE changes() = 1").bind(dev.tenant_id, dev.branch_id, table, row.id, JSON.stringify(row)),
+    ]);
+  },
+
   "print.record"(env, dev, m, ctx, actor) {
     const d = m.data || {};
     if (!["label", "master_label", "consignment_note", "receipt", "invoice", "manifest"].includes(d.doc_type)) return reject("Unknown document type.");
@@ -695,8 +720,10 @@ const auditFacts = (m) => Object.fromEntries(AUDIT_KEYS.filter((k) => m.data && 
 function plan(env, dev, m, ctx) {
   const allowedRoles = rules.op_roles[m.op];
   if (!allowedRoles) return reject(`Unknown operation ${m.op}.`);
+  if (!["print.record", "row.restore"].includes(m.op) && Object.values(m.data || {}).some((v) => typeof v === "string" && v.length > 5000)) return reject("Some text is far too long to be real.");
   const actor = ctx.users.get(m.user_id);
   if (!actor || actor.tenant_id !== dev.tenant_id || actor.status !== "active") return reject("Unknown or switched-off user.");
+  if (actor.branch_id !== dev.branch_id) return reject("This person works at another branch.");
   if (!allowedRoles.includes(actor.role)) return reject("This user's role may not do that.");
   const outcome = planners[m.op](env, dev, m, ctx, actor);
   if (outcome.result.status !== "rejected")           // an audit entry for everything that was accepted in any form
@@ -707,8 +734,11 @@ function plan(env, dev, m, ctx) {
 
 // ---- push ------------------------------------------------------------------------------------------------------
 export async function push(env, request, dev, bodyText) {
-  if (isLocked(dev)) return json(403, { locked: true, message: "This computer is locked. Changes stay on the computer and are sent when it is unlocked." });
-  const list = (JSON.parse(bodyText).mutations || []);
+  const lockedAt = lockMoment(dev);
+  if (isLocked(dev) && !lockedAt) return json(403, { locked: true, message: "This computer is locked. Changes stay on the computer and are sent when it is unlocked." });
+  let list;
+  try { list = JSON.parse(bodyText || "{}").mutations || []; } catch (error) { return json(400, { message: "That request is not valid." }); }
+  if (!Array.isArray(list)) return json(400, { message: "That request is not valid." });
   if (list.length > rules.max_mutations_per_push) return json(413, { message: "Too many changes in one push." });
   const record = (m, result) => env.DB.prepare("INSERT INTO mutations (mutation_id, device_id, result) VALUES (?1,?2,?3)").bind(m.mutation_id, dev.device_id, JSON.stringify(result));
   const touch = env.DB.prepare("UPDATE devices SET last_sync_at = ?2 WHERE device_id = ?1").bind(dev.device_id, nowIso());
@@ -726,7 +756,16 @@ export async function push(env, request, dev, bodyText) {
         continue;
       }
       seenHere.add(m.mutation_id);
+      if (lockedAt && !(m.device_time && m.device_time < lockedAt)) {          // made after the lock: the program should have been read only, so this is refused (and kept on the computer)
+        const result = { status: "rejected", detail: "This was created after the computer was locked for non-payment, so it was not accepted." };
+        statements.push(record(m, result));
+        results.push({ mutation_id: m.mutation_id, ...result });
+        continue;
+      }
       const outcome = plan(env, dev, m, ctx);
+      if (lockedAt && outcome.result.status !== "rejected" && Date.now() > Date.parse(lockedAt) + rules.late_sync_hours * 3600000)      // allowed, but marked for the owner: it arrived late
+        outcome.statements.push(...insertRow(env, dev, "audit_log", { id: crypto.randomUUID(), tenant_id: dev.tenant_id, branch_id: dev.branch_id, actor_user_id: m.user_id ?? null, device_id: dev.device_id,
+          action: "late.sync.after.lock", entity_table: m.table || "", entity_id: m.id, detail: JSON.stringify({ op: m.op, created: m.device_time, locked_at: lockedAt }), at: nowIso() }).slice(0, 1));
       statements.push(...outcome.statements, record(m, outcome.result));
       results.push({ mutation_id: m.mutation_id, ...outcome.result });
     }
@@ -767,7 +806,7 @@ export async function pull(env, url, dev) {
   const wide = rules.tenant_wide_tables;      // lists and rates belong to the whole company, whichever branch saved them
   const { results } = await env.DB.prepare(`SELECT seq, tbl, row_id, op, data FROM change_log WHERE tenant_id = ?1 AND seq > ?3 AND tbl IN (${placeholders(rules.synced_tables.length)}) AND (branch_id = ?2 OR tbl IN (${placeholders(wide.length)})) ORDER BY seq LIMIT 200`)
     .bind(dev.tenant_id, dev.branch_id, since, ...rules.synced_tables, ...wide).all();
-  return json(200, { changes: results.map((r) => ({ ...r, data: JSON.parse(r.data) })), more: results.length === 200, server_time: nowIso() });
+  return json(200, { changes: results.map((r) => ({ ...r, data: JSON.parse(r.data) })), more: results.length === 200, server_time: nowIso(), epoch: (await recoveryState(env)).epoch });
 }
 
 export async function row(env, url, dev) {             // the server's own copy of one row, for a PC whose change was not applied as it expected
@@ -794,7 +833,9 @@ export async function audit(env, url, dev) {          // the activity log: who d
 
 export async function blocks(env, dev, bodyText) {
   if (isLocked(dev)) return json(403, { locked: true, message: "This computer is locked." });
-  const { scope = "shipment", year, size = rules.block_size_default } = JSON.parse(bodyText);
+  let parsed;
+  try { parsed = JSON.parse(bodyText || "{}"); } catch (error) { return json(400, { message: "That request is not valid." }); }
+  const { scope = "shipment", year, size = rules.block_size_default } = parsed;
   if (!Number.isInteger(year) || !Number.isInteger(size) || size < 1 || size > 1000) return json(400, { message: "Bad request." });
   for (let attempt = 0; attempt < 4; attempt++) {       // a clash with another computer at the same moment is simply retried
     const last = await env.DB.prepare("SELECT MAX(block_end) AS e FROM number_blocks WHERE tenant_id = ?1 AND branch_id = ?2 AND scope = ?3 AND year = ?4").bind(dev.tenant_id, dev.branch_id, scope, year).first();

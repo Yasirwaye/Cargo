@@ -8,7 +8,7 @@ async function loadDevice(env, id) {
   const hit = cache.get(id);
   if (hit && Date.now() - hit.at < ttl) return hit.device;
   const device = await env.DB.prepare(
-    "SELECT d.*, l.status AS lic_status, l.expires_at, l.grace_days, l.lock_level FROM devices d LEFT JOIN licenses l ON l.device_id = d.device_id WHERE d.device_id = ?1")
+    "SELECT d.*, l.status AS lic_status, l.expires_at, l.grace_days, l.lock_level, l.locked_at FROM devices d LEFT JOIN licenses l ON l.device_id = d.device_id WHERE d.device_id = ?1")
     .bind(id).first();
   if (ttl > 0) cache.set(id, { device, at: Date.now() });
   return device;
@@ -21,6 +21,13 @@ export function isLocked(device) {                       // the same rule the ap
   if (device.lic_status === "LOCKED") return true;
   const last = new Date(Date.parse(device.expires_at) + (device.grace_days || 0) * 86400000).toISOString().slice(0, 10);
   return nairobiToday() > last;
+}
+
+// The moment a locked computer stopped being allowed to start new work (null when unknown). Work CREATED before it is still accepted afterwards.
+export function lockMoment(device) {
+  if (!isLocked(device)) return null;
+  if (device.lic_status === "LOCKED") return device.locked_at || null;
+  return new Date(Date.parse(device.expires_at) + ((device.grace_days || 0) + 1) * 86400000 - 3 * 3600000).toISOString();     // unpaid: the end of the last grace day, East Africa time
 }
 
 // Returns { device } or { response } (a ready answer to send back).

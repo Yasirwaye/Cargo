@@ -1,0 +1,12 @@
+{
+  // Copy to wrangler.deploy.prod.jsonc (git ignores it) and fill in YOUR values. Secrets are NOT stored here: set them with `wrangler secret put`.
+  "name": "labuuh-cargo-prod",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "routes": [{ "pattern": "cargo.example.com", "custom_domain": true }],
+  "d1_databases": [
+    { "binding": "DB", "database_name": "labuuh-cargo-prod", "database_id": "PUT-THE-DATABASE-ID-HERE", "migrations_dir": "migrations" }
+  ],
+  // LICENSE_PUBLIC_KEY is the public half of your licence key (safe to write here); SUPPORT_PHONE is what locked computers show (kept out of git).
+  "vars": { "LICENSE_PUBLIC_KEY": "PUT-THE-PUBLIC-KEY-HEX-HERE", "SUPPORT_PHONE": "" }
+}

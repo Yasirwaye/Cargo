@@ -46,7 +46,7 @@ class Simulation(unittest.TestCase):
 
     def run_simulation(self, seed, rounds, p_before=0.15, p_after=0.15):
         rng = random.Random(seed)
-        admin_call("POST", "tenants", {"id": "SIM", "name": "Simulation", "max_devices_per_branch": 10})
+        admin_call("POST", "tenants", {"id": "SIM", "name": "Simulation", "max_devices_per_branch": max(10, len(ROLES) + 2)})
         branch = admin_call("POST", "branches", {"tenant_id": "SIM", "code": "NBO", "name": "Nairobi"})[1]["branch_id"]
         user_ids = [admin_call("POST", "users", {"tenant_id": "SIM", "branch_id": branch, "name": f"{r} {i}", "role": r})[1]["user_id"] for i, r in enumerate(ROLES)]
         pcs, reals = [], []
@@ -128,7 +128,7 @@ class Simulation(unittest.TestCase):
                 break
 
         # ---- the checks ----------------------------------------------------------------------------------------
-        self.assertEqual([pc.engine.pending() for pc in pcs], [0] * 5, "something was left unsent")
+        self.assertEqual([pc.engine.pending() for pc in pcs], [0] * len(pcs), "something was left unsent")
         self.assertEqual(len({pc.digest() for pc in pcs}), 1, "the PCs do not hold the same data")
         outbox = [r for pc in pcs for r in pc.rows("SELECT mutation_id, payload, state, result FROM outbox")]
         rejected = [json.loads(r["result"]) for r in outbox if r["state"] == "rejected"]

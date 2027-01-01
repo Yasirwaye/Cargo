@@ -24,7 +24,7 @@ def Pc(*args, **kw):  # noqa: N802   real servers keep device ids, so every run 
 
 BASE = sys.argv[1].rstrip("/")
 SMOKE = "--smoke" in sys.argv
-TOKEN = (Path.home() / ".labuuh_cargo_owner_token").read_text().strip()
+TOKEN = Path(os.environ.get("LBC_OWNER_TOKEN_FILE") or Path.home() / ".labuuh_cargo_owner_token").read_text().strip()
 TENANT = f"measure-{int(time.time())}"
 CLOUD = ROOT / "cloud"
 LOG = []

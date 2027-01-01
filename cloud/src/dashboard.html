@@ -100,6 +100,8 @@ async function extra(){
  ex.append(btn("Back up the WHOLE database","",async()=>{const out={taken_at:new Date().toISOString(),tables:{}};const {tables}=await api("GET","backup");
   for(const tb of tables){let rows=[],after=0;for(;;){say2("Backing up "+tb+" ... "+rows.length);const p=await api("GET","backup?table="+tb+"&after="+after);rows=rows.concat(p.rows);if(p.next===null)break;after=p.next}out.tables[tb]=rows}
   say2("");saveFile("labuuh-cargo-backup-"+out.taken_at.slice(0,10)+".json",JSON.stringify(out))}));
+ ex.append(btn("Open recovery window (72 h)","quiet",()=>confirm("Only after the database was restored from a backup. Computers will be able to re-send rows the server lost. Open it?")&&api("POST","recovery/open",{hours:72})));
+ ex.append(btn("Close recovery window","quiet",()=>api("POST","recovery/close",{})));
  ex.append(el("div","Keep these files private: they hold real company data. The backup includes PIN verifiers.","note"));$("exports").replaceChildren(ex);
  const rel=await api("GET","releases");
  $("releases").replaceChildren(table(["Version","Minimum version","Published (UTC)"],rel.releases.map(r=>[r.version,r.minimum_version,r.published_at.replace("T"," ").slice(0,16)]).concat([["Current minimum enforced:",rel.minimum_version||"(none)",""]])))}

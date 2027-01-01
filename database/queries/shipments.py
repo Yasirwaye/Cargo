@@ -235,8 +235,13 @@ def list_shipments(db, text: str = "", status: str = None, limit: int = 200) -> 
 
 
 def outstanding(db) -> dict:
-    """Shipments that are not fully paid, and the total owed. ALWAYS per currency: KES and USD are never added together."""
-    shipments = [s for s in list_shipments(db, limit=5000) if s["balance"] > 0 and s["status"] != "CANCELLED"]
+    """Shipments that are not fully paid, and the total owed. ALWAYS per currency: KES and USD are never added together. Every such shipment is found, however many there are."""
+    with db.get_db() as conn:
+        rows = conn.execute(f"SELECT * FROM (SELECT s.id, s.ref, s.derived_status AS status, s.currency, s.created_at, s.destination_country, s.carrier, s.tracking_no, "
+                            f"json_extract(s.recipient_snapshot, '$.name') AS recipient, c.name AS customer, {BILLED} AS billed, {PAID} AS paid "
+                            f"FROM shipments s LEFT JOIN customers c ON c.id = s.customer_id WHERE s.voided_at IS NULL AND s.derived_status != 'CANCELLED') "
+                            f"WHERE billed - paid > 0 ORDER BY created_at DESC").fetchall()
+    shipments = [dict(r, balance=r["billed"] - r["paid"]) for r in rows]
     by_currency = {}
     for s in shipments:
         entry = by_currency.setdefault(s["currency"], {"count": 0, "owed_minor": 0})

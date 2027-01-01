@@ -44,15 +44,25 @@ jobs:
           ./dist/LabuuhCargo-Setup-$VERSION.exe //VERYSILENT //SUPPRESSMSGBOXES //NORESTART //DIR="C:\\LabuuhCargoTest" //LOG="C:\\install.log"
           ls "/c/LabuuhCargoTest" | head -20
           "/c/LabuuhCargoTest/Labuuh Cargo.exe" --selftest 2>&1 | tee selftest-installed.txt
+      - name: Install again OVER the existing installation (an upgrade) and check that the data is kept
+        env:
+          QT_QPA_PLATFORM: offscreen
+          LBC_DATA_DIR: C:\LabuuhUpgradeCheck
+        run: |
+          VERSION=$(python -c "import config; print(config.APP_VERSION)")
+          "/c/LabuuhCargoTest/Labuuh Cargo.exe" --make-test-data 2>&1 | tee upgrade-1.txt
+          ./dist/LabuuhCargo-Setup-$VERSION.exe //VERYSILENT //SUPPRESSMSGBOXES //NORESTART //DIR="C:\LabuuhCargoTest" //LOG="C:\install2.log"
+          "/c/LabuuhCargoTest/Labuuh Cargo.exe" --check-test-data 2>&1 | tee upgrade-2.txt
+          cat upgrade-1.txt upgrade-2.txt > selftest-upgrade.txt
       - name: Report the results
         if: always()
         run: |
-          for f in selftest-built.txt selftest-installed.txt; do [ -f $f ] || echo "(did not run)" > $f; done
+          for f in selftest-built.txt selftest-installed.txt selftest-upgrade.txt; do [ -f $f ] || echo "(did not run)" > $f; done
           tail -40 build.txt > build-tail.txt 2>/dev/null || true
           python - <<'PY'
           import pathlib
           esc = lambda s: s.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
-          for title, name in (("Built program self-test", "selftest-built.txt"), ("Installed program self-test", "selftest-installed.txt"), ("Build output (last lines)", "build-tail.txt")):
+          for title, name in (("Built program self-test", "selftest-built.txt"), ("Installed program self-test", "selftest-installed.txt"), ("Upgrade keeps the data", "selftest-upgrade.txt"), ("Build output (last lines)", "build-tail.txt")):
               p = pathlib.Path(name)
               print(f"::notice title={title}::{esc(p.read_text(errors='replace')[-3000:] if p.exists() else '(none)')}")
           PY

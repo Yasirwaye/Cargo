@@ -172,6 +172,15 @@ class MainWindow(QMainWindow):
                 self.lock.set_state(state, self.ctx.db.get_setting("support_phone"))
                 self.lock.show()
                 self._place_lock()
+        self.server_restore_notice()
+
+    def server_restore_notice(self) -> None:
+        """If the server's database was rebuilt from a backup, say so until a manager has dealt with it (Management > Re-send all my data)."""
+        with self.ctx.db.get_db() as conn:
+            row = conn.execute("SELECT value FROM sync_state WHERE key = 'server_restored_at'").fetchone()
+            handled = conn.execute("SELECT value FROM sync_state WHERE key = 'server_restore_handled'").fetchone()
+        if row and (not handled or handled["value"] < row["value"]) and self.banner.isHidden():
+            self._banner("The server was restored from a backup. If you made changes recently, a manager should open Management and press 'Re-send all my data to the server'.", Palette.WARNING)
 
     def _banner(self, text: str, background: str) -> None:
         self.banner.setText(text)

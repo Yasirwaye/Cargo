@@ -66,14 +66,20 @@ class CycleTests(unittest.TestCase):
         ctx.api.base_url = URL
         self.assertEqual(run_cycle(ctx).pending, 0, "the waiting change was sent once the connection came back")
 
-    def test_a_locked_pc_keeps_its_changes_and_a_read_only_one_still_receives_data(self):
+    def test_a_locked_pc_still_delivers_what_it_made_before_the_lock_and_a_read_only_one_still_receives_data(self):
         ctx = self.app()
-        ctx.accounts.set_pin(self.owner, self.owner, "7391")
-        admin_call("POST", "license", {"tenant_id": "C1", "device_id": ctx.machine_id, "expires_at": "2020-01-01", "lock_level": "A"})
+        ctx.accounts.set_pin(self.owner, self.owner, "7391")                       # made before the lock
+        time.sleep(1.2)
+        admin_call("POST", "license", {"tenant_id": "C1", "device_id": ctx.machine_id, "status": "LOCKED", "lock_level": "A"})
         result = run_cycle(ctx)
         self.assertEqual(ctx.licence.current().name, "LOCKED")
-        self.assertEqual((result.pending, result.locked), (1, False), "level A: nothing is sent, nothing is lost")
-        admin_call("POST", "license", {"tenant_id": "C1", "device_id": ctx.machine_id, "extend_days": 30})
+        self.assertEqual((result.pending, result.locked), (0, False), "level A: the work made before the lock still reaches the server, and data still arrives")
+        time.sleep(1.2)
+        ctx.accounts.set_pin(self.owner, self.owner, "4826")                       # typed after the lock (the screens would not allow it): refused, not silently kept
+        result = run_cycle(ctx)
+        self.assertEqual(result.pending, 0)
+        self.assertEqual(result.rejected, 1)
+        admin_call("POST", "license", {"tenant_id": "C1", "device_id": ctx.machine_id, "status": "ACTIVE", "extend_days": 30})
         result = run_cycle(ctx)
         self.assertEqual((ctx.licence.current().name, result.pending), ("ACTIVE", 0))
 

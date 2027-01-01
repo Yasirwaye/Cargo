@@ -63,5 +63,6 @@ class SignInDialog(QDialog):
         self.pin.clear()
         self.message.setText({"wrong": "That PIN is not right.",
                               "locked": f"Too many wrong tries. Wait {self.ctx.accounts.lockout_remaining(user_id)} seconds.",
-                              "unknown": "This account is switched off."}[result])
+                              "unknown": "This account is switched off.",
+                              "offline_expired": "This computer has not been connected to the internet for more than 7 days. Connect it and press Reload staff list, then sign in."}[result])
         return False

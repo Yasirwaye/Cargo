@@ -6,12 +6,13 @@ It reads the database through the owner dashboard's backup pages (your owner tok
 verifiers: keep it private (an encrypted disk, or a zip with a password). The same button exists on the owner dashboard.
 """
 import json
+import os
 import sys
 import urllib.request
 from datetime import datetime
 from pathlib import Path
 
-TOKEN = Path.home() / ".labuuh_cargo_owner_token"
+TOKEN = Path(os.environ.get("LBC_OWNER_TOKEN_FILE") or Path.home() / ".labuuh_cargo_owner_token")
 
 
 def get(server: str, path: str, token: str = None) -> dict:

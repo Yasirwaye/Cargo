@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from sync import numbers
-from sync.http import Api, Offline
+from sync.http import Api, Offline, Refused
 from sync.outbox import now_iso, pending_count
 
 RULES = json.loads((Path(__file__).resolve().parents[1] / "cloud" / "rules.json").read_text(encoding="utf-8"))
@@ -67,7 +67,7 @@ class SyncEngine:
                         conn.execute("UPDATE outbox SET attempts = attempts + 1 WHERE mutation_id = ?", (result["mutation_id"],))
                         retry = True
                         continue
-                    if status in ("rejected", "held", "flagged"):          # what this PC assumed happened did not: fetch the server's version
+                    if status in ("rejected", "held", "flagged") and by_id[result["mutation_id"]]["op"] != "row.restore":          # what this PC assumed happened did not: fetch the server's version
                         sent = by_id[result["mutation_id"]]
                         conn.execute("INSERT OR IGNORE INTO reconcile_queue (tbl, row_id) VALUES (?, ?)", (sent["table"], sent["id"]))
                         if sent["table"] != "shipments" and sent["data"].get("shipment_id"):
@@ -115,7 +115,13 @@ class SyncEngine:
             targets = [(r["tbl"], r["row_id"]) for r in conn.execute("SELECT tbl, row_id FROM reconcile_queue")]
         if not targets:
             return 0
-        fetched = [(table, row_id, self.api.request("GET", f"/api/v1/row?table={table}&id={row_id}")["row"]) for table, row_id in targets]
+        fetched = []
+        for table, row_id in targets:
+            try:
+                fetched.append((table, row_id, self.api.request("GET", f"/api/v1/row?table={table}&id={row_id}")["row"]))
+            except Refused:                                           # a table the server does not recognise cannot be reconciled: drop it rather than stop syncing
+                with self.db.get_db(write=True) as conn:
+                    conn.execute("DELETE FROM reconcile_queue WHERE tbl = ? AND row_id = ?", (table, row_id))
         with self.db.get_db(write=True) as conn:
             conn.execute("PRAGMA defer_foreign_keys = ON")           # a refused shipment and its refused packages go together
             for table, row_id, row in fetched:
@@ -136,6 +142,8 @@ class SyncEngine:
         total = 0
         while True:
             reply = self.api.request("GET", f"/api/v1/pull?since={self.last_seq()}")
+            if self._epoch_changed(reply.get("epoch")):           # the server was rebuilt from a backup: fetch everything again (it is safe to apply twice)
+                continue
             changes = reply["changes"]
             if not changes:
                 return total
@@ -150,6 +158,20 @@ class SyncEngine:
             total += len(changes)
             if not reply["more"]:
                 return total
+
+    def _epoch_changed(self, epoch) -> bool:
+        if epoch is None:
+            return False
+        with self.db.get_db() as conn:
+            known = conn.execute("SELECT value FROM sync_state WHERE key = 'epoch'").fetchone()
+        if known and known["value"] == epoch:
+            return False
+        with self.db.get_db(write=True) as conn:
+            conn.execute("INSERT OR REPLACE INTO sync_state (key, value) VALUES ('epoch', ?)", (epoch,))
+            if known:                                               # (the very first time is just learning the label)
+                conn.execute("INSERT OR REPLACE INTO sync_state (key, value) VALUES ('last_seq', '0')")
+                conn.execute("INSERT OR REPLACE INTO sync_state (key, value) VALUES ('server_restored_at', ?)", (now_iso(),))
+        return bool(known)
 
     @staticmethod
     def _apply(conn, change: dict) -> None:

@@ -1,0 +1,21 @@
+{
+  "_comment": "EXAMPLE with made-up names. Copy it, put the company's real details in, and keep the copy OUT of the repository (it holds staff names).",
+  "company": { "id": "example-cargo", "name": "Example Cargo Ltd", "reference_prefix": "LBC" },
+  "branch": { "code": "NBO", "name": "Nairobi" },
+  "trial_days": 90,
+  "computers": 2,
+  "staff": [
+    { "name": "Owner Name", "role": "owner" },
+    { "name": "Manager Name", "role": "manager" },
+    { "name": "Counter One", "role": "counter" },
+    { "name": "Counter Two", "role": "counter" },
+    { "name": "Warehouse One", "role": "warehouse" },
+    { "name": "Accountant Name", "role": "accountant" }
+  ],
+  "lists_to_enter_in_the_app": {
+    "carriers": ["DHL", "FedEx", "UPS", "Aramex", "DPD"],
+    "payment_methods": ["Cash", "M-Pesa", "Bank transfer", "Card"],
+    "categories": ["Clothing and textiles", "Documents", "Electronics", "Food and drink", "Cosmetics and perfume", "Medicine", "Books and printed matter", "Shoes and bags", "Household goods", "Spare parts", "Gifts", "Other"],
+    "first_exchange_rate": "USD 1 = KES (the manager types today's rate)"
+  }
+}

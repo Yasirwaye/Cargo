@@ -6,8 +6,10 @@ import os
 import secrets
 import time
 import uuid
+from datetime import datetime, timezone
 
 from sync import outbox
+from sync.engine import RULES
 
 
 def _hash(pin: str, salt_hex: str) -> str:
@@ -54,6 +56,21 @@ class Accounts:
         with self.db.get_db() as conn:
             return [dict(r) for r in conn.execute("SELECT id, name, role, must_change_pin, pin_hash = '' AS no_pin FROM users WHERE status = 'active' ORDER BY name")]
 
+    def offline_expired(self) -> bool:
+        """A computer that has not reached the server for `offline_days` (7) will not let anyone sign in until it has: a switched-off person or a changed role must not stay
+        valid forever on a computer that never connects. Reading and exporting data is not affected (the licence screen covers that)."""
+        days = RULES["offline_days"]
+        row = None
+        with self.db.get_db() as conn:
+            row = conn.execute("SELECT value FROM sync_state WHERE key = 'last_sync_at'").fetchone()
+        if not days or not row:
+            return False
+        try:
+            last = datetime.strptime(row["value"][:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc).timestamp()
+        except ValueError:
+            return False
+        return self.clock() - last > days * 86400
+
     # ---- the lockout survives a restart (it is stored, not remembered) ------------------------------------------
     def _state(self, user_id: str) -> dict:
         return json.loads(self.db.get_setting(f"pin_state:{user_id}", '{"fails": 0, "until": 0}'))
@@ -67,6 +84,8 @@ class Accounts:
             user = conn.execute("SELECT * FROM users WHERE id = ? AND status = 'active'", (user_id,)).fetchone()
         if not user:
             return "unknown"
+        if self.offline_expired():
+            return "offline_expired"
         if self.lockout_remaining(user_id):
             return "locked"
         state = self._state(user_id)

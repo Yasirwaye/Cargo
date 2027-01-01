@@ -25,7 +25,8 @@ const addDays = (date, days) => new Date(Date.parse(date) + days * 86400000).toI
 export async function admin(env, request, url) {
   if (!(await isOwner(env, request))) return json(401, { message: "Not allowed." });
   const path = url.pathname.replace("/admin/api/", "");
-  const body = request.method === "GET" ? {} : await request.json();
+  let body = {};
+  if (request.method !== "GET") { try { body = await request.json(); } catch (error) { return json(400, { message: "That request is not valid." }); } }
   const t = body.tenant_id;
   switch (`${request.method} ${path}`) {
     case "POST tenants": {
@@ -72,8 +73,9 @@ export async function admin(env, request, url) {
       const lic = await env.DB.prepare("SELECT * FROM licenses WHERE device_id = ?1").bind(body.device_id).first();
       if (!lic) return json(404, { message: "Unknown computer." });
       const expires = body.expires_at || (body.extend_days ? addDays(lic.expires_at > nairobiToday() ? lic.expires_at : nairobiToday(), body.extend_days) : lic.expires_at);
-      await env.DB.batch([env.DB.prepare("UPDATE licenses SET expires_at = ?2, status = ?3, grace_days = ?4, lock_level = ?5 WHERE device_id = ?1")
-        .bind(body.device_id, expires, body.status || lic.status, body.grace_days ?? lic.grace_days, body.lock_level || lic.lock_level), audit(env, t, "licence.change", body)]);
+      const status = body.status || lic.status;
+      await env.DB.batch([env.DB.prepare("UPDATE licenses SET expires_at = ?2, status = ?3, grace_days = ?4, lock_level = ?5, locked_at = ?6 WHERE device_id = ?1")
+        .bind(body.device_id, expires, status, body.grace_days ?? lic.grace_days, body.lock_level || lic.lock_level, status === "LOCKED" ? (lic.status === "LOCKED" && lic.locked_at ? lic.locked_at : nowIso()) : null), audit(env, t, "licence.change", body)]);
       return json(200, { expires_at: expires });
     }
     case "POST license/company": {                         // the same change for every computer of a company: the trial end date, a lock, the lock level, grace days
@@ -81,8 +83,9 @@ export async function admin(env, request, url) {
       if (!devices.length) return json(404, { message: "This company has no computers yet." });
       const statements = devices.map((lic) => {
         const expires = body.expires_at || (body.extend_days ? addDays(lic.expires_at > nairobiToday() ? lic.expires_at : nairobiToday(), body.extend_days) : lic.expires_at);
-        return env.DB.prepare("UPDATE licenses SET expires_at = ?2, status = ?3, grace_days = ?4, lock_level = ?5 WHERE device_id = ?1")
-          .bind(lic.device_id, expires, body.status || lic.status, body.grace_days ?? lic.grace_days, body.lock_level || lic.lock_level);
+        const status = body.status || lic.status;
+        return env.DB.prepare("UPDATE licenses SET expires_at = ?2, status = ?3, grace_days = ?4, lock_level = ?5, locked_at = ?6 WHERE device_id = ?1")
+          .bind(lic.device_id, expires, status, body.grace_days ?? lic.grace_days, body.lock_level || lic.lock_level, status === "LOCKED" ? (lic.status === "LOCKED" && lic.locked_at ? lic.locked_at : nowIso()) : null);
       });
       await env.DB.batch([...statements, audit(env, t, "licence.company", body)]);
       return json(200, { computers: devices.length });
@@ -103,6 +106,14 @@ export async function admin(env, request, url) {
       try { const data = await publish(env, body.token); await env.DB.batch([audit(env, null, "release.publish", { version: data.version, minimum: data.minimum_version })]); return json(200, { version: data.version, minimum_version: data.minimum_version }); }
       catch (error) { return json(400, { message: error.message }); }
     }
+    case "POST recovery/open": {                           // disaster recovery: for a while, computers may re-send rows the restored server lost
+      const hours = Math.min(Number(body.hours || 72), 168);
+      await env.DB.batch([env.DB.prepare("INSERT OR REPLACE INTO platform_settings (key, value) VALUES ('reseed_until', ?1)").bind(new Date(Date.now() + hours * 3600000).toISOString().replace(/\.\d+Z$/, "Z")), audit(env, null, "recovery.open", { hours })]);
+      return json(200, { hours });
+    }
+    case "POST recovery/close":
+      await env.DB.batch([env.DB.prepare("DELETE FROM platform_settings WHERE key = 'reseed_until'"), audit(env, null, "recovery.close", {})]);
+      return json(200, { ok: true });
     case "POST releases/minimum": {
       if (!/^\d+(\.\d+){1,3}$/.test(body.version || "")) return json(400, { message: "Write a version like 0.2.0." });
       await env.DB.batch([env.DB.prepare("INSERT OR REPLACE INTO platform_settings (key, value) VALUES ('minimum_version', ?1)").bind(body.version), audit(env, null, "release.minimum", { version: body.version })]);
