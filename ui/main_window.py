@@ -14,7 +14,7 @@ from sync.cycle import CycleResult, describe
 from sync.engine import RULES
 from ui.lock_notice import LockNotice
 from ui.styles.theme_engine import Palette, apply_theme, show_error, show_info
-from ui.nav import TabWidget
+from ui.nav import GROUPS, GroupTab, TabWidget
 from ui.tabs.balances_tab import BalancesTab
 from ui.tabs.company_tab import CompanyTab
 from ui.tabs.home_tab import HomeTab
@@ -107,19 +107,34 @@ class MainWindow(QMainWindow):
         self.management = None
         self.pages = {}
         features = self.ctx.licence.features() if self.ctx.licence else {}
-        for tab_id in (RULES["tabs"].get(user["role"], []) if user else []):
-            if tab_id in features and features[tab_id] is False:           # the owner of the platform switched this part off for this company
-                continue
+        wanted = [t for t in (RULES["tabs"].get(user["role"], []) if user else []) if not (t in features and features[t] is False)]      # a switched-off part is not shown
+        built, titles = {}, {}
+        for tab_id in wanted:
             if tab_id == "management":
-                self.management = ManagementTab(self.ctx, self)
-                self.tabs.addTab(self.management, "Management", "management")
+                self.management = built[tab_id] = ManagementTab(self.ctx, self)
+                titles[tab_id] = "Management"
             elif len(TABS[tab_id]) == 2:
-                title, page = TABS[tab_id]
-                self.pages[tab_id] = page(self.ctx, self)
-                self.tabs.addTab(self.pages[tab_id], title, tab_id)
+                titles[tab_id], page = TABS[tab_id]
+                self.pages[tab_id] = built[tab_id] = page(self.ctx, self)
             else:
                 title, phase, description = TABS[tab_id]
-                self.tabs.addTab(PlaceholderTab(title, phase, description), title, tab_id)
+                built[tab_id], titles[tab_id] = PlaceholderTab(title, phase, description), title
+        in_group = {m: g for g in GROUPS for m in g[2]}
+        added = set()
+        for tab_id in wanted:
+            group = in_group.get(tab_id)
+            if not group:
+                self.tabs.addTab(built[tab_id], titles[tab_id], tab_id)
+            elif group[0] not in added:
+                added.add(group[0])
+                members = [m for m in group[2] if m in built]
+                if len(members) == 1:                                         # a group of one is just a tab
+                    self.tabs.addTab(built[members[0]], titles[members[0]], members[0])
+                else:
+                    holder = GroupTab()
+                    for m in members:
+                        holder.add(built[m], titles[m], m)
+                    self.tabs.addTab(holder, group[1], group[0])
         if self.tabs.count():
             self.tabs.setCurrentIndex(0)                                        # every role lands on Home (or its first page)
         self._place_lock()
@@ -130,10 +145,9 @@ class MainWindow(QMainWindow):
 
     def go(self, tab_id: str) -> None:
         """Open a page by its id (used by Home's shortcuts)."""
-        if tab_id == "management" and self.management:
-            self.tabs.setCurrentWidget(self.management)
-        elif tab_id in self.pages:
-            self.tabs.setCurrentWidget(self.pages[tab_id])
+        page = self.management if tab_id == "management" else self.pages.get(tab_id)
+        if page is not None:
+            self.tabs.setCurrentWidget(page)
 
     def _refresh_current(self) -> None:
         page = self.tabs.currentWidget()

@@ -39,8 +39,11 @@ class ShipmentsTab(QWidget):
         self.detail_layout.setContentsMargins(6, 0, 0, 0)
         scroll.setWidget(self.detail)
         split.addWidget(scroll)
-        split.setSizes([620, 560])
-        layout.addWidget(split)
+        split.setChildrenCollapsible(False)
+        split.setStretchFactor(0, 3)
+        split.setStretchFactor(1, 2)
+        self.detail_pane = scroll
+        layout.addWidget(split, 1)
         self.show_detail(None)
 
     # ---- the list --------------------------------------------------------------------------------------------
@@ -70,6 +73,7 @@ class ShipmentsTab(QWidget):
     # ---- the detail ------------------------------------------------------------------------------------------
     def show_detail(self, shipment_id) -> None:
         self.current = shipment_id
+        self.detail_pane.setVisible(bool(shipment_id))        # the list uses the whole page until a shipment is chosen
         while self.detail_layout.count():
             item = self.detail_layout.takeAt(0)
             if item.widget():

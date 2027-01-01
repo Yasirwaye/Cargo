@@ -31,8 +31,11 @@ class DispatchTab(QWidget):
         self.detail_layout = QVBoxLayout(self.detail)
         self.detail_layout.setContentsMargins(6, 0, 0, 0)
         split.addWidget(self.detail)
-        split.setSizes([640, 560])
-        layout.addWidget(split)
+        split.setChildrenCollapsible(False)
+        split.setStretchFactor(0, 3)
+        split.setStretchFactor(1, 2)
+        self.detail_pane = self.detail
+        layout.addWidget(split, 1)
         self.show_manifest(None)
 
     def refresh(self) -> None:
@@ -52,6 +55,7 @@ class DispatchTab(QWidget):
     # ---- the detail ------------------------------------------------------------------------------------------
     def show_manifest(self, manifest_id) -> None:
         self.current = manifest_id
+        self.detail_pane.setVisible(bool(manifest_id))
         clear_layout(self.detail_layout)
         if not manifest_id:
             self.detail_layout.addWidget(label("Choose a manifest, or make a new one.", "caption"))

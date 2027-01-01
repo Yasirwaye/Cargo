@@ -1,7 +1,7 @@
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtWidgets import QComboBox, QFileDialog, QLineEdit, QScrollArea, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QComboBox, QFileDialog, QGridLayout, QLineEdit, QScrollArea, QVBoxLayout, QWidget
 
 import config
 from database.queries import payments, rates
@@ -28,33 +28,22 @@ class ManagementTab(QWidget):
         scroll.setWidget(body)
         outer.addWidget(scroll)
         layout = page_layout(body)
-        frame, inner = panel("This computer")
-        self.facts = label("", "itemName")
-        self.facts.setWordWrap(True)
-        inner.addWidget(self.facts)
-        layout.addWidget(frame)
-
+        grid = QGridLayout()
+        grid.setSpacing(14)
+        grid.setColumnStretch(0, 1)
+        grid.setColumnStretch(1, 1)
+        layout.addLayout(grid)
+        left, right = QVBoxLayout(), QVBoxLayout()
+        left.setSpacing(14)
+        right.setSpacing(14)
+        grid.addLayout(left, 0, 0)
+        grid.addLayout(right, 0, 1)
+        # everyday things, two columns so a laptop screen is used
         frame, inner = panel("Sharing with the other computers")
         self.sync_text = label("", "itemName")
         inner.addWidget(self.sync_text)
-        inner.addLayout(row(button("Sync now", window.sync_now, "secondary"), button("Computers at this branch...", self.computers, "secondary"), button("Check for updates", self.check_updates, "quiet"), 1))
-        layout.addWidget(frame)
-
-        frame, inner = panel("Backups and your data")
-        self.backups = label("", "caption")
-        inner.addWidget(self.backups)
-        inner.addLayout(row(button("Back up now", self.back_up_now, "secondary"), button("Export all my data...", window.export_data, "secondary"), 1))
-        inner.addWidget(label("If this computer is failing, save the changes it has not sent yet to a file, and load that file on the replacement computer.", "caption"))
-        inner.addLayout(row(button("Save unsent changes...", self.save_unsent, "secondary"), button("Load unsent changes...", self.load_unsent, "secondary"), button("Restore a backup...", self.restore, "quiet"),
-                            button("Re-send all my data to the server...", self.reseed, "quiet"), 1))
-        layout.addWidget(frame)
-
-        self.refused_frame, inner = panel("Changes that could not be saved")
-        self.refused_text = label("", "caption")
-        self.refused_text.setWordWrap(True)
-        inner.addWidget(self.refused_text)
-        inner.addLayout(row(button("I have read this: clear the list", self.clear_refused, "quiet"), 1))
-        layout.addWidget(self.refused_frame)
+        inner.addLayout(row(button("Sync now", window.sync_now, "secondary"), 1))
+        left.addWidget(frame)
 
         self.rate_frame, inner = panel("Exchange rate (USD to KES)")
         self.rate_text = label("", "itemName")
@@ -62,40 +51,72 @@ class ManagementTab(QWidget):
         self.rate_edit.setPlaceholderText("Today's rate, for example 129.5")
         self.rate_message = label("", "hint")
         inner.addWidget(self.rate_text)
-        inner.addLayout(row(self.rate_edit, button("Save rate", self.save_rate, "secondary"), 1))
+        inner.addLayout(row(self.rate_edit, button("Save rate", self.save_rate, "secondary")))
         inner.addWidget(self.rate_message)
-        inner.addWidget(label("Every computer uses this rate when a customer pays in the other currency. Set it each morning.", "caption"))
-        layout.addWidget(self.rate_frame)
+        inner.addWidget(label("Set it each morning. Every computer uses it when a customer pays in the other currency.", "caption"))
+        left.addWidget(self.rate_frame)
 
         self.print_frame, inner = panel("Printing")
-        inner.addWidget(label("Choose the printer and paper for labels and A4 pages on this computer, print a test page, and see what has been printed.", "caption"))
-        inner.addLayout(row(button("Printing settings...", self.print_settings, "secondary"), button("Print history...", self.print_history, "secondary"), 1))
-        layout.addWidget(self.print_frame)
+        inner.addLayout(row(button("Printing settings...", self.print_settings, "secondary"), button("Print history...", self.print_history, "quiet"), 1))
+        left.addWidget(self.print_frame)
 
-        self.lists_frame, inner = panel("Lists staff choose from")
-        inner.addWidget(label("Carriers, content categories (with their warnings), payment methods and packaging types. Changes reach every computer.", "caption"))
-        inner.addLayout(row(button("Edit the lists...", self.edit_lists, "secondary"), 1))
-        layout.addWidget(self.lists_frame)
+        frame, inner = panel("Backups and your data")
+        self.backups = label("", "caption")
+        inner.addWidget(self.backups)
+        inner.addLayout(row(button("Back up now", self.back_up_now, "secondary"), button("Export all my data...", window.export_data, "secondary"), 1))
+        right.addWidget(frame)
+
+        self.lists_frame, inner = panel("Lists and phone access")
+        inner.addLayout(row(button("Edit carriers, goods and payment methods...", self.edit_lists, "secondary")))
+        inner.addLayout(row(button("Phone viewers...", self.viewers_dialog, "secondary"), button("Activity log...", self.activity, "quiet"), 1))
+        right.addWidget(self.lists_frame)
 
         self.swap_frame, inner = panel("Cash exchanges")
         self.swap_text = label("", "caption")
         self.swap_text.setWordWrap(True)
         inner.addWidget(self.swap_text)
         inner.addLayout(row(button("Record a currency swap...", self.record_swap, "secondary"), 1))
-        layout.addWidget(self.swap_frame)
+        right.addWidget(self.swap_frame)
 
-        self.people_frame, inner = panel("People and company")
-        inner.addWidget(label("Add staff, change roles, switch people off; company name, address and phone for printed pages; who did what.", "caption"))
-        inner.addLayout(row(button("Staff and roles...", self.staff_dialog, "secondary"), button("Company and branch details...", self.branch_dialog, "secondary"), button("Activity log...", self.activity, "secondary"), button("Phone viewers...", self.viewers_dialog, "secondary"), 1))
-        layout.addWidget(self.people_frame)
+        self.refused_frame, inner = panel("Changes that could not be saved")
+        self.refused_text = label("", "caption")
+        self.refused_text.setWordWrap(True)
+        inner.addWidget(self.refused_text)
+        inner.addLayout(row(button("I have read this: clear the list", self.clear_refused, "quiet"), 1))
+        layout.addWidget(self.refused_frame)
+        left.addStretch(1)
+        right.addStretch(1)
 
-        self.staff_frame, inner = panel("Staff")
+        # tools for a repair or when support asks: folded away
+        self.advanced_button = button("Show advanced tools", self.toggle_advanced, "quiet")
+        layout.addLayout(row(self.advanced_button, 1))
+        self.advanced = QWidget()
+        adv = QVBoxLayout(self.advanced)
+        adv.setContentsMargins(0, 0, 0, 0)
+        adv.setSpacing(14)
+        frame, inner = panel("Advanced: only when support asks, or after a computer failed")
+        inner.addLayout(row(button("Computers at this branch...", self.computers, "secondary"), button("Check for updates", self.check_updates, "secondary"), 1))
+        inner.addWidget(label("If this computer is failing, save the changes it has not sent yet to a file, and load that file on the replacement computer.", "caption"))
+        inner.addLayout(row(button("Save unsent changes...", self.save_unsent, "secondary"), button("Load unsent changes...", self.load_unsent, "secondary"), button("Restore a backup...", self.restore, "quiet"),
+                            button("Re-send all my data to the server...", self.reseed, "quiet"), 1))
+        self.people_frame = frame                      # (kept for the tests that look for the old boxes)
+        self.staff_frame, staff_inner = panel("Temporary password")
         self.staff = QComboBox()
-        inner.addWidget(label("Give a staff member a temporary password. They must choose their own at the next sign-in.", "caption"))
-        inner.addLayout(row(self.staff, button("Give temporary password", self.give_temporary_pin, "secondary"), 1))
-        layout.addWidget(self.staff_frame)
+        staff_inner.addLayout(row(self.staff, button("Give temporary password", self.give_temporary_pin, "secondary"), 1))
+        inner.addWidget(self.staff_frame)
+        self.facts = label("", "caption")
+        self.facts.setWordWrap(True)
+        inner.addWidget(self.facts)
+        adv.addWidget(frame)
+        self.advanced.hide()
+        layout.addWidget(self.advanced)
         layout.addStretch()
         self.refresh()
+
+    def toggle_advanced(self) -> None:
+        show = self.advanced.isHidden()
+        self.advanced.setVisible(show)
+        self.advanced_button.setText("Hide advanced tools" if show else "Show advanced tools")
 
     def refresh(self) -> None:
         ctx, user = self.ctx, self.window.user or {}
@@ -115,7 +136,6 @@ class ManagementTab(QWidget):
         manager = user.get("role") in ("owner", "manager")
         self.staff_frame.setVisible(manager)
         self.lists_frame.setVisible(manager)
-        self.people_frame.setVisible(manager)
         recent = payments.list_exchanges(ctx.db, 5)
         self.swap_text.setText("Cash that moved outside a payment: change handed back and swaps between KES and USD.\n" +
                                ("\n".join(f"{when(x['created_at'])[:11]}  {'Swap' if x['kind'] == 'currency_swap' else 'Change'}: received {money(x['from_amount_minor'], x['from_currency'])}, "

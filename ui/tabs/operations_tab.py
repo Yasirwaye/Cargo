@@ -37,7 +37,10 @@ class OperationsTab(QWidget):
         self.detail_layout = QVBoxLayout(self.detail)
         scroll.setWidget(self.detail)
         split.addWidget(scroll)
-        split.setSizes([620, 560])
+        split.setChildrenCollapsible(False)
+        split.setStretchFactor(0, 3)
+        split.setStretchFactor(1, 2)
+        self.detail_pane = scroll
         layout.addWidget(split, 1)
         self.show_detail(None)
 
@@ -62,6 +65,7 @@ class OperationsTab(QWidget):
     # ---- the detail ------------------------------------------------------------------------------------------
     def show_detail(self, shipment_id) -> None:
         self.current = shipment_id
+        self.detail_pane.setVisible(bool(shipment_id))
         clear_layout(self.detail_layout)
         if not shipment_id:
             self.detail_layout.addWidget(label("Choose a parcel from the list.", "caption"))

@@ -49,6 +49,11 @@ def make_table(headers: list, widths: list = None) -> QTableWidget:
     table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
     for index, width in enumerate(widths or []):
         table.setColumnWidth(index, width)
+    if widths:                                                         # the columns share the whole width of the page (the widths above are only their proportions)
+        header = table.horizontalHeader()
+        header.setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        header.setStretchLastSection(False)
+        table.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
     return table
 
 

@@ -54,11 +54,11 @@ def seed(folder: Path, code: str, staff: dict) -> None:
     run_cycle(ctx)
 
 
-def seed_training(folder: Path, staff: dict) -> None:
+def seed_training(folder: Path, staff: dict, machine: str = None) -> None:
     """Forty made-up shipments in every state, for training sessions and for trying every screen."""
     import random
     rng = random.Random(7)
-    ctx = AppContext(folder, machine_id=machine_id(1))
+    ctx = AppContext(folder, machine_id=machine or machine_id(1))
     counter, warehouse, manager = staff["counter"], staff["warehouse"], staff["manager"]
     year = ctx.year()
     package = lambda: {"weight_g": rng.randint(800, 9000), "length_mm": 400, "width_mm": 300, "height_mm": 250, "description": rng.choice(["Clothes", "Shoes", "Books", "Spare parts"]), "fragile": rng.random() < 0.2}  # noqa: E731

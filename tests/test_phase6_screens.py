@@ -80,15 +80,15 @@ class Phase6Screens(unittest.TestCase):
 
     def test_the_owner_of_the_platform_can_switch_reports_off_for_a_company(self):
         ctx = self.ctx()
-        self.assertIn("Reports", self.window("manager", ctx).tab_titles())
+        self.assertIn("reports", self.window("manager", ctx).pages)
         admin_call("POST", "tenants/features", {"tenant_id": "S7", "features": {"reports": False}})
         run_cycle(ctx)
         self.assertEqual(ctx.licence.features().get("reports"), False)
-        self.assertNotIn("Reports", self.window("manager", ctx).tab_titles())
-        self.assertIn("Management", self.window("manager", ctx).tab_titles())
+        self.assertNotIn("reports", self.window("manager", ctx).pages)
+        self.assertIn("Settings", self.window("manager", ctx).tab_titles())
         admin_call("POST", "tenants/features", {"tenant_id": "S7", "features": {"reports": True}})
         run_cycle(ctx)
-        self.assertIn("Reports", self.window("manager", ctx).tab_titles())
+        self.assertIn("reports", self.window("manager", ctx).pages)
 
     def test_the_update_check_downloads_a_verified_installer_and_a_too_old_program_is_told(self):
         ctx = self.ctx()

@@ -163,7 +163,7 @@ class Phase5Screens(unittest.TestCase):
     def test_management_offers_the_new_buttons_to_managers_only(self):
         window = self.window("manager")
         text = " ".join(b.text() for b in window.management.findChildren(QPushButton))
-        for expected in ("Staff and roles...", "Company and branch details...", "Activity log...", "Restore a backup...", "Computers at this branch...", "Check for updates"):
+        for expected in ("Activity log...", "Restore a backup...", "Computers at this branch...", "Check for updates"):
             self.assertIn(expected, text)
         window.tabs.setCurrentWidget(window.management)
         self.shot(window, "management_complete", (1280, 1500))

@@ -36,6 +36,9 @@ Other ways to open it:
 4. The test company's staff are "Test ..." people (no PINs yet: each chooses a PIN at first sign-in). Follow `docs/UAT-SCRIPT.md`, printing to "Microsoft Print to PDF" if no real printer is attached.
 5. On Windows also check: the program survives closing and reopening with the data intact; the printers list shows your printers (Management > Printing settings); the phone page opens at `https://labuuh-cargo-test.yasirwaye.workers.dev/view` with a viewer made in the app.
 
+### The test server: sample data, the owner console, the phone page
+`python tools/seed_test_server.py` puts sample staff (email + password, shown once), about 40 shipments and a phone viewer on the test server. `python tools/open_admin.py` copies your owner token and opens `/admin`: paste once, the browser remembers it. Phones open `/view` (viewer name and PIN from the seed tool; or make more in the console under Phones).
+
 ### The look and first run
 `python tools/demo.py --training` opens the app; sign in with `owner@demo.test` and password `demo1234` (also manager@, counter@, warehouse@, accountant@). `python tools/enrol_code.py --server URL --company ID --save` writes `enrol.json` into `~/.labuuh_cargo`; then `python app.py` connects with no typing. The automated checks for these are in `tests/test_home_and_first_run.py`.
 

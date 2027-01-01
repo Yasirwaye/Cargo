@@ -87,7 +87,7 @@ class OwnerTests(Base):
         self.assertEqual(admin_call("GET", "overview", token="")[0], 401)
         self.assertEqual(get("/admin/api/overview")[0], 401)
         status, page = None, urllib.request.urlopen(URL + "/admin").read().decode()
-        self.assertIn("Labuuh Cargo owner dashboard", page)
+        self.assertIn("Labuuh Cargo owner console", page)
         self.assertNotIn("test-owner-token", page, "the token must never be in the page")
 
     def test_an_enrolment_code_is_shown_once_and_only_its_hash_is_kept(self):
@@ -241,7 +241,8 @@ class StaffPinTests(Base):
         a.sync()
         b.sync()
         self.assertEqual(b.accounts.sign_in(owner, "4826"), "ok")
-        self.assertNotIn("7391", json.dumps(self.cloud.query("SELECT * FROM users")), "a PIN is never stored readably")
+        stored = self.cloud.query("SELECT * FROM users")
+        self.assertFalse(any(value in ("7391", "4826") for row in stored for value in row.values()), "a PIN is never stored readably (only a salted hash: a hash may contain the digits by chance)")
 
     def test_the_lockout_survives_closing_the_app(self):
         branch = self.onboard("P2")

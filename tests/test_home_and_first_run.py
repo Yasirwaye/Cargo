@@ -78,6 +78,11 @@ class HomeTests(unittest.TestCase):
         self.assertEqual(window.tab_titles()[:3], ["Home", "New Shipment", "Shipments"])
         window.go("shipments")
         self.assertEqual(window.tabs.tabId(window.tabs.currentIndex()), "shipments")
+        window.go("day_close")                                              # a page inside the Money tab
+        self.assertEqual(window.tabs.tabId(window.tabs.currentIndex()), "money")
+        self.assertIs(window.tabs.currentWidget().inner.currentWidget(), window.pages["day_close"])
+        window.go("management")
+        self.assertEqual(window.tabs.tabId(window.tabs.currentIndex()), "settings")
         self.assertNotIn("staff", self.window("counter").pages)
 
     def test_staff_company_and_subscription_pages(self):

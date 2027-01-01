@@ -2,21 +2,25 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
 <title>Labuuh Cargo viewer</title>
 <style>
-*{box-sizing:border-box}body{font:16px system-ui,Arial,sans-serif;background:#0B132B;color:#fff;margin:0}
-header{position:sticky;top:0;background:#0B132B;border-bottom:1px solid #26345A;padding:10px 14px;display:flex;justify-content:space-between;align-items:center;z-index:2}
-header b{font-size:17px}.small{color:#94A3B8;font-size:12px}
+*{box-sizing:border-box}body{font:16px system-ui,Arial,sans-serif;background:#FAF9F7;color:#1F1A16;margin:0;-webkit-text-size-adjust:100%}
+header{position:sticky;top:0;background:#FAF9F7;border-bottom:1px solid #E2DCD3;padding:10px 14px;display:flex;justify-content:space-between;align-items:center;z-index:2}
+header b{font-size:17px}.small{color:#7A7166;font-size:12px}
 main{padding:12px 14px 80px;max-width:640px;margin:auto}
-nav{position:fixed;bottom:0;left:0;right:0;background:#0F1A3A;border-top:1px solid #26345A;display:flex}
-nav button{flex:1;background:none;border:0;color:#94A3B8;padding:12px 2px;font-size:13px}nav button.on{color:#00E5FF;font-weight:bold}
-.card{background:#141E38;border:1px solid #26345A;border-radius:10px;padding:12px;margin:10px 0}
-.card h3{margin:0 0 6px;font-size:14px;color:#00E5FF;font-weight:600}
-.row{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-bottom:1px solid #1d2a4d}.row:last-child{border:0}
+nav{position:fixed;bottom:0;left:0;right:0;background:#FFFFFF;border-top:1px solid #E2DCD3;display:flex}
+nav button{flex:1;background:none;border:0;color:#7A7166;padding:12px 2px;font-size:13px}nav button.on{color:#1E6F78;font-weight:bold}
+.card{background:#FFFFFF;border:1px solid #E2DCD3;border-radius:10px;padding:12px;margin:10px 0}
+.card h3{margin:0 0 6px;font-size:14px;color:#1E6F78;font-weight:600}
+.row{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-bottom:1px solid #EEE9E2}.row:last-child{border:0}
 .row span:last-child{text-align:right}.big{font-size:22px;font-weight:bold}
-input,button.go{width:100%;padding:13px;border-radius:8px;border:1px solid #26345A;background:#0D1630;color:#fff;font-size:16px;margin:5px 0}
-button.go{background:#00E5FF;color:#0B132B;font-weight:bold;border:0}button.link{background:none;border:0;color:#00E5FF;padding:4px}
-.banner{background:#7A1F1F;padding:9px 14px;font-size:14px}.bad{color:#F87171;font-weight:bold}.good{color:#10B981}
-.item{display:block;width:100%;text-align:left;background:#141E38;border:1px solid #26345A;border-radius:10px;color:#fff;padding:11px;margin:7px 0;font-size:15px}
-.chip{display:inline-block;border:1px solid #26345A;border-radius:12px;padding:2px 9px;font-size:12px;color:#94A3B8;margin-left:6px}
+input,button.go{width:100%;padding:13px;border-radius:8px;border:1px solid #E2DCD3;background:#FFFFFF;color:#1F1A16;font-size:16px;margin:5px 0}
+button.go{background:#F5C542;color:#1F1A16;font-weight:bold;border:0}button.link{background:none;border:0;color:#1E6F78;padding:4px}
+.banner{background:#F5C542;color:#1F1A16;padding:9px 14px;font-size:14px;font-weight:600}.bad{color:#B03A2E;font-weight:bold}.good{color:#1B7A45}
+.item{display:block;width:100%;text-align:left;background:#FFFFFF;border:1px solid #E2DCD3;border-radius:10px;color:#1F1A16;padding:11px;margin:7px 0;font-size:15px}
+.chip{display:inline-block;border:1px solid #E2DCD3;border-radius:12px;padding:2px 9px;font-size:12px;color:#7A7166;margin-left:6px}
+html,body{max-width:100%;overflow-x:hidden}img{max-width:100%;height:auto}
+.row span:first-child{min-width:0;overflow-wrap:anywhere}.item,.card{overflow-wrap:anywhere}
+nav{padding-bottom:env(safe-area-inset-bottom)}main{padding-bottom:calc(80px + env(safe-area-inset-bottom))}
+@media(min-width:900px){main{max-width:760px}}
 </style></head><body>
 <div id="banner" class="banner" hidden></div>
 <header><b>Labuuh Cargo</b><span><span id="updated" class="small"></span> <button class="link" id="refresh" hidden>&#8635;</button> <button class="link" id="out" hidden>Sign out</button></span></header>
