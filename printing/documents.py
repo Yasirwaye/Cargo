@@ -72,6 +72,8 @@ def draw_label(s: Sheet, d: dict) -> None:
 def a4_head(s: Sheet, d: dict, title: str, ref: str, side: str = "") -> float:
     s.text(LEFT, 10, 110, 9, d["company"].upper(), 7, True)
     s.text(LEFT, 19.5, 110, 6, f"{title}    Branch: {d['branch']}", 3.8)
+    if d.get("contact"):
+        s.text(LEFT, 25.5, 100, 5, d["contact"], 2.9)
     s.text(120, 10, RIGHT - 120, 7, ref, 4.8, True, "right")
     if side:
         s.text(120, 17.5, RIGHT - 120, 6, side, 3.8, True, "right")
@@ -84,6 +86,8 @@ def a4_head(s: Sheet, d: dict, title: str, ref: str, side: str = "") -> float:
 def a4_foot(s: Sheet, d: dict) -> None:
     s.rule(LEFT, 285, RIGHT)
     s.text(LEFT, 286, 140, 5, f"{d['date']}   Served by: {d['staff']}", 3.0)
+    if d.get("footer"):
+        s.text(LEFT, 281, 180, 4.5, d["footer"], 3.0, align="center")
     if d.get("page_of"):
         s.text(RIGHT - 30, 286, 30, 5, d["page_of"], 3.0, align="right")
 

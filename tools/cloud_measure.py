@@ -179,6 +179,25 @@ def _smoke(Pc, admin):
                    "the custody timeline shows manifest, handover and delivery": {"ON_MANIFEST", "HANDOVER", "DELIVERY_CONFIRMED"} <= steps,
                    "the day count was approved by a second person": dayclose.closings(a.db, closing_day)[0]["status"] == "approved",
                    "both PCs hold identical data after closing the day": a.digest() == b.digest()})
+    # --- management: company details, staff, the computers list, the activity log, the update check, and a report ---
+    from database.queries import branding, reports, staff
+    from sync import remote
+    branding.update(a.db, ids["manager"], phone="+254 700 000 001", footer_text="Smoke footer")
+    new_person = staff.add_staff(a.db, ids["manager"], "Smoke Newcomer", "counter")
+    a.sync()
+    b.sync()
+    log = remote.activity(a.api, limit=200)
+    open_items = reports.run(a.db, ids["manager"], "outstanding")
+    totals = {r[0][6:]: r[8] for r in open_items.rows if r[0].startswith("TOTAL ")}
+    raw = shipments.outstanding(a.db)["by_currency"]
+    checks.update({"company details reached the other PC": branding.get(b.db)["phone"] == "+254 700 000 001",
+                   "a new staff member reached the other PC": any(p["id"] == new_person for p in staff.list_staff(b.db)),
+                   "the server lists both computers": len(remote.devices(a.api)) >= 2,
+                   "the activity log has the payment and the staff change": {"payment.add", "user.upsert", "branch.update"} <= {e["action"] for e in log},
+                   "the activity log never holds a PIN": "pin_hash" not in str(log),
+                   "the update check answers": remote.check_for_updates(a.api, "0.1.0")["state"] in ("current", "available"),
+                   "the outstanding report equals the balances per currency": totals == {c: v["owed_minor"] for c, v in raw.items()},
+                   "both PCs hold identical data after the management changes": a.digest() == b.digest()})
     for name, ok in checks.items():
         print(("PASS  " if ok else "FAIL  ") + name)
     if not all(checks.values()):

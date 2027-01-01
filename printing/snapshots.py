@@ -2,7 +2,7 @@
 so a reprint is drawn from exactly the same content even if the shipment was edited afterwards. Nothing in here draws anything."""
 from datetime import datetime, timedelta, timezone
 
-from database.queries import manifests, reference, shipments
+from database.queries import branding, manifests, reference, shipments
 from database.queries.money import format_money
 from printing import documents
 
@@ -20,7 +20,9 @@ def _size(p: dict) -> str:
 
 
 def _common(db, staff_name: str) -> dict:
-    return {"company": db.get_setting("tenant_name") or "Labuuh Cargo", "branch": db.get_setting("branch_name") or db.get_setting("branch_code") or "", "staff": staff_name, "date": _now()}
+    b = branding.get(db)
+    return {"company": b["company_name"], "branch": b["branch_name"], "staff": staff_name, "date": _now(),
+            "contact": "   ".join(x for x in (b["address"], b["phone"], b["email"]) if x), "footer": b["footer_text"]}
 
 
 def _snapshot(doc_type: str, pages: list, title: str, ref: str, entity_id: str, size=None) -> dict:

@@ -11,9 +11,10 @@ source .venv/bin/activate
 
 | What | Command | Takes | Should end with |
 |---|---|---|---|
-| Everything in the app (sync, money, shipments, manifests, screens, licence, owner dashboard) | `QT_QPA_PLATFORM=offscreen python -m unittest discover -s tests -t . -v` | ~2 min | `OK` (about 175 tests) |
+| Everything in the app (sync, money, shipments, manifests, screens, licence, owner dashboard) | `QT_QPA_PLATFORM=offscreen python -m unittest discover -s tests -t . -v` | ~2 min | `OK` (about 195 tests) |
 | Only lists, cash exchange, manifests, lock | `QT_QPA_PLATFORM=offscreen python -m unittest tests.test_phase2b tests.test_phase2b_screens -v` | ~20 s | `OK` (23 tests) |
 | Only Phase 4 (weigh and pack, holds, delivery, custody, day closing) | `QT_QPA_PLATFORM=offscreen python -m unittest tests.test_phase4 tests.test_phase4_screens -v` | ~25 s | `OK` (12 tests) |
+| Only Phase 5 (reports checked against raw records, CSV files, staff, company details, activity log, restore, export) | `QT_QPA_PLATFORM=offscreen python -m unittest tests.test_reports tests.test_phase5 tests.test_phase5_screens -v` | ~30 s | `OK` (20 tests) |
 | Only printing: barcodes scanned back from the rendered pages, PDFs, reprints, history, screens | `QT_QPA_PLATFORM=offscreen python -m unittest tests.test_printing tests.test_printing_sync tests.test_printing_screens -v` | ~30 s | `OK` (24 tests) |
 | The Phase 0 prototype | `python -m unittest discover -s phase0 -t . -p "test_*.py"` | ~1 min | `OK` (53 tests) |
 | The local database and the cloud database have the same shape | `python tools/build_cloud_schema.py --check` | 1 s | no output, exit 0 |
@@ -49,6 +50,13 @@ This starts a local server, makes a demo company ("Demo Cargo Ltd", Nairobi) wit
 8. **Hold and problems**: *Put on hold...* refuses an empty reason. A parcel that has been in one step for 5 days or more is marked `!` in the Days column.
 9. **Delivery and custody**: after a manifest is handed over (step 4), open it in Operations: *Tracking update: in transit...*, then *Confirm delivery...* (receiver name required, the date cannot be in the future). The panel "Who had it, and when" shows every step with the person's name; pick a single package to see its own trail (manifest, handover).
 10. **Day closing** (*Demo Counter*): Day closing tab. Each currency shows what should be in the drawer (cash only, minus change given, plus swaps). Type the counted cash; a difference needs a reason. Then in the other window sign in as *Demo Manager*: *Approve selected...* or *Reject selected...* (a rejection needs a reason, and the day can then be counted again). A manager cannot approve their own count; the owner can.
+
+### Phase 5 tour (in the demo app)
+
+11. **Reports** (*Demo Manager*, Reports tab): pick each of the six reports; the dates default to today. *Shipments by...* has a by status / carrier / destination choice. Every amount sits in its own currency (columns or a Currency column): KES and USD are never added together. *Export CSV...* writes a spreadsheet file; open it in Numbers or Excel. The *Demo Accountant* sees five reports (no *Staff activity*); the counter and warehouse have no Reports tab.
+12. **People and company** (Management): *Staff and roles...* add someone (you are shown their temporary PIN), change a role, switch a person off (you cannot change yourself, and only an owner can touch an owner). *Company and branch details...* sets the name, address, phone and a footer line, which appear on printed A4 pages (print an invoice to see them) on every computer.
+13. **Computers and activity**: *Computers at this branch...* lists every PC with version and last sync. *Activity log...* shows who did what on which computer (filter by money, shipments, staff, cash counts, printing). *Check for updates* asks the server for the newest version.
+14. **Restore**: *Restore a backup...* lists the backups; choose one, type RESTORE. A safety copy of the current data is made first and the program closes; open it again and it catches up from the other computer. (Use *Back up now* first if you want to try it safely.)
 
 ## 2b. Look at the printed pages without a printer
 

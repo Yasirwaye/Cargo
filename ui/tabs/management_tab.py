@@ -8,6 +8,7 @@ from database.queries import payments, rates
 from database.queries.permissions import NotAllowed
 from sync import problems
 from ui.dialogs.list_dialogs import ListsDialog, SwapDialog
+from ui.dialogs.management_dialogs import ActivityDialog, BranchDialog, ComputersDialog, RestoreDialog, StaffDialog
 from ui.dialogs.print_dialogs import HistoryDialog, PrintSettingsDialog
 from ui.styles.theme_engine import show_error, show_info
 from ui.tabs.common import money, when
@@ -36,7 +37,7 @@ class ManagementTab(QWidget):
         frame, inner = panel("Sharing with the other computers")
         self.sync_text = label("", "itemName")
         inner.addWidget(self.sync_text)
-        inner.addLayout(row(button("Sync now", window.sync_now, "secondary"), 1))
+        inner.addLayout(row(button("Sync now", window.sync_now, "secondary"), button("Computers at this branch...", self.computers, "secondary"), button("Check for updates", self.check_updates, "quiet"), 1))
         layout.addWidget(frame)
 
         frame, inner = panel("Backups and your data")
@@ -44,7 +45,7 @@ class ManagementTab(QWidget):
         inner.addWidget(self.backups)
         inner.addLayout(row(button("Back up now", self.back_up_now, "secondary"), button("Export all my data...", window.export_data, "secondary"), 1))
         inner.addWidget(label("If this computer is failing, save the changes it has not sent yet to a file, and load that file on the replacement computer.", "caption"))
-        inner.addLayout(row(button("Save unsent changes...", self.save_unsent, "secondary"), button("Load unsent changes...", self.load_unsent, "secondary"), 1))
+        inner.addLayout(row(button("Save unsent changes...", self.save_unsent, "secondary"), button("Load unsent changes...", self.load_unsent, "secondary"), button("Restore a backup...", self.restore, "quiet"), 1))
         layout.addWidget(frame)
 
         self.refused_frame, inner = panel("Changes that could not be saved")
@@ -82,6 +83,11 @@ class ManagementTab(QWidget):
         inner.addLayout(row(button("Record a currency swap...", self.record_swap, "secondary"), 1))
         layout.addWidget(self.swap_frame)
 
+        self.people_frame, inner = panel("People and company")
+        inner.addWidget(label("Add staff, change roles, switch people off; company name, address and phone for printed pages; who did what.", "caption"))
+        inner.addLayout(row(button("Staff and roles...", self.staff_dialog, "secondary"), button("Company and branch details...", self.branch_dialog, "secondary"), button("Activity log...", self.activity, "secondary"), 1))
+        layout.addWidget(self.people_frame)
+
         self.staff_frame, inner = panel("Staff")
         self.staff = QComboBox()
         inner.addWidget(label("Give a staff member a temporary PIN. They must choose their own at the next sign-in.", "caption"))
@@ -108,6 +114,7 @@ class ManagementTab(QWidget):
         manager = user.get("role") in ("owner", "manager")
         self.staff_frame.setVisible(manager)
         self.lists_frame.setVisible(manager)
+        self.people_frame.setVisible(manager)
         recent = payments.list_exchanges(ctx.db, 5)
         self.swap_text.setText("Cash that moved outside a payment: change handed back and swaps between KES and USD.\n" +
                                ("\n".join(f"{when(x['created_at'])[:11]}  {'Swap' if x['kind'] == 'currency_swap' else 'Change'}: received {money(x['from_amount_minor'], x['from_currency'])}, "
@@ -117,6 +124,37 @@ class ManagementTab(QWidget):
         for person in ctx.accounts.users():
             if person["id"] != user.get("id") and (user.get("role") == "owner" or person["role"] != "owner"):
                 self.staff.addItem(f"{person['name']} ({person['role']})", person["id"])
+
+    def staff_dialog(self) -> None:
+        StaffDialog(self.ctx, self.window.user, self).exec()
+        self.window.data_changed()
+
+    def branch_dialog(self) -> None:
+        BranchDialog(self.ctx, self.window.user, self).exec()
+        self.window.data_changed()
+
+    def activity(self) -> None:
+        ActivityDialog(self.ctx, self).exec()
+
+    def computers(self) -> None:
+        ComputersDialog(self.ctx, self).exec()
+
+    def check_updates(self) -> None:
+        from sync import remote
+        from sync.http import Locked, Offline, Refused
+        try:
+            answer = remote.check_for_updates(self.ctx.api)
+        except (Offline, Locked, Refused) as error:
+            show_error(self, "Check for updates", f"This needs the internet: {error}")
+            return
+        show_info(self, "Check for updates", answer["message"])
+
+    def restore(self) -> None:
+        dialog = RestoreDialog(self.ctx, self)
+        if dialog.exec() and dialog.restored:
+            show_info(self, "Restored", f"The backup was put back. A safety copy of the previous data is in the backups folder ({dialog.safety.name}).\n\nThe program will now close. Open it again to continue; it will fetch anything newer from the other computers.")
+            from PySide6.QtWidgets import QApplication
+            QApplication.quit()
 
     def print_settings(self) -> None:
         PrintSettingsDialog(self.ctx, self.window.user, self).exec()

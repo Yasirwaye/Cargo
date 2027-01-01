@@ -21,4 +21,10 @@ def export_all(db, folder) -> dict:
                 writer.writerow(columns)
                 writer.writerows(rows)
             counts[table] = len(rows)
+    import config
+    from datetime import datetime
+    (folder / "export_info.txt").write_text(
+        f"Labuuh Cargo data export\nCompany: {db.get_setting('tenant_name')}\nBranch: {db.get_setting('branch_name')}\nProgram version: {config.APP_VERSION}\n"
+        f"Exported: {datetime.now():%Y-%m-%d %H:%M:%S}\n\nOne CSV file per table; amounts are in minor units (cents). PIN verifiers are never exported.\n\n"
+        + "\n".join(f"{table}: {n} rows" for table, n in counts.items()) + "\n", encoding="utf-8")
     return counts

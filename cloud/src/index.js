@@ -4,7 +4,7 @@ import { authenticate } from "./auth.js";
 import { enroll } from "./enroll.js";
 import { licenceAnswer } from "./license.js";
 import { json } from "./lib.js";
-import { blocks, pull, push, row } from "./sync.js";
+import { audit, blocks, devices, pull, push, row } from "./sync.js";
 import { viewer } from "./viewer.js";
 
 export default {
@@ -23,6 +23,9 @@ export default {
     if (request.method === "GET" && url.pathname === "/api/v1/pull") return pull(env, url, dev);
     if (request.method === "GET" && url.pathname === "/api/v1/row") return row(env, url, dev);
     if (request.method === "POST" && url.pathname === "/api/v1/blocks") return blocks(env, dev, bodyText);
+    if (request.method === "GET" && url.pathname === "/api/v1/devices") return devices(env, dev);
+    if (request.method === "GET" && url.pathname === "/api/v1/audit") return audit(env, url, dev);
+    if (request.method === "GET" && url.pathname === "/api/v1/version") return json(200, { latest: env.LATEST_VERSION || "0.1.0", minimum: env.MIN_VERSION || "0.1.0" });
     if (request.method === "GET" && url.pathname === "/api/v1/license") return licenceAnswer(env, dev);
     return json(404, { message: "Not found" });
   },

@@ -70,6 +70,8 @@ async function loadContext(env, dev, list) {
   const manifestNos = ids((m) => (m.op === "manifest.create" ? m.data?.manifest_no : null));
   const refItemIds = ids((m) => (m.op === "reference.upsert" ? m.id : null));
   const closeDates = ids((m) => (m.op === "day.close" ? m.data?.business_date : null)).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d));
+  const branchOps = list.some((m) => m.op === "branch.update");
+  const ownerCheck = list.some((m) => m.op === "user.upsert");
   const closingIds = ids((m) => (m.op === "day.approve" ? m.id : null));
   const refItemKeys = ids((m) => (m.op === "reference.upsert" ? `${m.data?.list_name}/${String(m.data?.code ?? "").trim()}` : null));
   const packageIds = ids((m) => (m.op === "package.upsert" ? m.id : null));
@@ -81,7 +83,7 @@ async function loadContext(env, dev, list) {
   const entityAsks = list.filter((m) => m.op === "review.resolve" && ENTITY_TABLES.includes(m.data?.entity_table) && m.data?.entity_id)
     .map((m) => [m.data.entity_table, m.data.entity_id]);
   const entityQueries = entityAsks.map(([table, id]) => env.DB.prepare(`SELECT * FROM ${table} WHERE id = ? AND tenant_id = ?`).bind(id, t));
-  const [seen, users, customers, shipments, packages, blocks, recentPayments, reversed, reviews, manifestRows, itemRows, refRows, closingRows, ...rest] = await env.DB.batch([
+  const [seen, users, customers, shipments, packages, blocks, recentPayments, reversed, reviews, manifestRows, itemRows, refRows, closingRows, branchRows, ownerRows, ...rest] = await env.DB.batch([
     mutationIds.length ? env.DB.prepare(`SELECT mutation_id, result FROM mutations WHERE mutation_id IN (${placeholders(mutationIds.length)})`).bind(...mutationIds) : none,
     userIds.length ? env.DB.prepare(`SELECT * FROM users WHERE tenant_id = ? AND id IN (${placeholders(userIds.length)})`).bind(t, ...userIds) : none,
     customerIds.length ? env.DB.prepare(`SELECT * FROM customers WHERE tenant_id = ? AND id IN (${placeholders(customerIds.length)})`).bind(t, ...customerIds) : none,
@@ -103,6 +105,8 @@ async function loadContext(env, dev, list) {
     refItemIds.length ? env.DB.prepare(`SELECT * FROM reference_items WHERE tenant_id = ? AND (id IN (${placeholders(refItemIds.length)}) OR list_name || '/' || code IN (${placeholders(refItemKeys.length)}))`).bind(t, ...refItemIds, ...refItemKeys) : none,
     closeDates.length + closingIds.length ? env.DB.prepare(`SELECT * FROM day_closings WHERE tenant_id = ? AND branch_id = ? AND (business_date IN (${placeholders(closeDates.length || 1)}) OR id IN (${placeholders(closingIds.length || 1)}))`)
       .bind(t, dev.branch_id, ...(closeDates.length ? closeDates : ["-"]), ...(closingIds.length ? closingIds : ["-"])) : none,
+    branchOps ? env.DB.prepare("SELECT * FROM branches WHERE tenant_id = ? AND id = ?").bind(t, dev.branch_id) : none,
+    ownerCheck ? env.DB.prepare("SELECT count(*) AS n FROM users WHERE tenant_id = ? AND role = 'owner' AND status = 'active'").bind(t) : none,
     ...entityQueries,
     ...closeDates.map((date) => expectedCashQuery(env, dev, date)),
   ]);
@@ -125,6 +129,8 @@ async function loadContext(env, dev, list) {
     manifestNos: new Set(manifestRows.results.map((r) => r.manifest_no)),
     manifestItems: new Map(itemRows.results.map((r) => [r.id, r])),
     closings: new Map(closingRows.results.map((r) => [r.id, r])),
+    branch: branchRows.results[0] || null,
+    owners: ownerRows.results[0]?.n ?? 0,
     expected,
     refItems: new Map(refRows.results.map((r) => [r.id, r])),
     refKeys: new Map(refRows.results.map((r) => [`${r.list_name}/${r.code}`, r])),
@@ -591,6 +597,22 @@ const planners = {
     return done(guardedUpdate(env, dev, "day_closings", c, changes));
   },
 
+  "branch.update"(env, dev, m, ctx, actor) {
+    const branch = ctx.branch;
+    if (!branch || m.id !== branch.id) return reject("Unknown branch.");
+    const limits = { display_name: 80, address: 200, phone: 40, email: 120, footer_text: 300 };
+    const changes = {};
+    for (const [field, value] of Object.entries(m.data || {})) {
+      if (!(field in limits)) return reject(`${field} cannot be changed here.`);
+      const text = String(value ?? "").trim();
+      if (text.length > limits[field]) return reject(`${field} is too long.`);
+      changes[field] = text;
+    }
+    if (!Object.keys(changes).length) return done([]);
+    ctx.branch = { ...branch, ...changes, row_rev: branch.row_rev + 1 };
+    return done(guardedUpdate(env, dev, "branches", branch, changes));
+  },
+
   "print.record"(env, dev, m, ctx, actor) {
     const d = m.data || {};
     if (!["label", "master_label", "consignment_note", "receipt", "invoice", "manifest"].includes(d.doc_type)) return reject("Unknown document type.");
@@ -645,6 +667,11 @@ const planners = {
     const d = m.data || {};
     const current = ctx.users.get(m.id);
     if (d.role === "owner" && actor.role !== "owner") return reject("Only an owner can make an owner.");
+    if (current && m.id === actor.id && (("role" in d && d.role !== current.role) || ("status" in d && d.status !== current.status))) return reject("You cannot change your own role or switch yourself off.");
+    if (current && current.role === "owner" && current.status === "active" && (("role" in d && d.role !== "owner") || ("status" in d && d.status !== "active"))) {
+      if (ctx.owners <= 1) return reject("There must always be one active owner.");
+      ctx.owners -= 1;
+    }
     if (current && current.role === "owner" && actor.role !== "owner") return reject("Only an owner can change an owner.");
     const fields = {};
     for (const f of ["name", "role", "status", "pin_hash", "must_change_pin"]) if (f in d) fields[f] = d[f];
@@ -660,6 +687,11 @@ const planners = {
   },
 };
 
+// The few facts of a change worth keeping in the activity log: never a PIN or a hash, only what a manager would want to read.
+const AUDIT_KEYS = ["amount_minor", "currency", "method", "entry_type", "reason", "type", "role", "name", "decision", "locked", "kind", "list_name", "code", "business_date", "usd_in_kes",
+  "doc_type", "carrier", "tracking_no", "receiver_name", "handed_to_name", "manifest_no", "status", "from_currency", "to_currency", "to_amount_minor", "from_amount_minor", "shipment_id"];
+const auditFacts = (m) => Object.fromEntries(AUDIT_KEYS.filter((k) => m.data && m.data[k] !== undefined && m.data[k] !== null && m.data[k] !== "").map((k) => [k, m.data[k]]));
+
 function plan(env, dev, m, ctx) {
   const allowedRoles = rules.op_roles[m.op];
   if (!allowedRoles) return reject(`Unknown operation ${m.op}.`);
@@ -669,7 +701,7 @@ function plan(env, dev, m, ctx) {
   const outcome = planners[m.op](env, dev, m, ctx, actor);
   if (outcome.result.status !== "rejected")           // an audit entry for everything that was accepted in any form
     outcome.statements.push(...insertRow(env, dev, "audit_log", { id: crypto.randomUUID(), tenant_id: dev.tenant_id, branch_id: dev.branch_id, actor_user_id: actor.id, device_id: dev.device_id,
-      action: m.op, entity_table: "", entity_id: m.id, detail: JSON.stringify({ status: outcome.result.status, mutation: m.mutation_id }), at: nowIso() }).slice(0, 1));
+      action: m.op, entity_table: m.table || "", entity_id: m.id, detail: JSON.stringify({ ...auditFacts(m), result: outcome.result.status, mutation: m.mutation_id }), at: nowIso() }).slice(0, 1));
   return outcome;
 }
 
@@ -744,6 +776,20 @@ export async function row(env, url, dev) {             // the server's own copy 
   const where = rules.tenant_wide_tables.includes(table) ? "" : "AND branch_id = ?3";
   const found = await env.DB.prepare(`SELECT * FROM ${table} WHERE id = ?1 AND tenant_id = ?2 ${where}`).bind(...[id, dev.tenant_id, ...(where ? [dev.branch_id] : [])]).first();
   return json(200, { row: found || null });
+}
+
+export async function devices(env, dev) {             // the computers of this branch and when each last synced
+  const { results } = await env.DB.prepare("SELECT device_id, label, app_version, status, created_at, last_sync_at FROM devices WHERE tenant_id = ?1 AND branch_id = ?2 ORDER BY created_at").bind(dev.tenant_id, dev.branch_id).all();
+  return json(200, { devices: results.map((d) => ({ ...d, this_computer: d.device_id === dev.device_id })), server_time: nowIso() });
+}
+
+export async function audit(env, url, dev) {          // the activity log: who did what, on which computer
+  const limit = Math.min(Number(url.searchParams.get("limit") || 200), 500);
+  const prefix = (url.searchParams.get("action") || "").replace(/[^a-z._]/g, "");
+  const { results } = await env.DB.prepare(`SELECT a.at, a.action, a.entity_table, a.entity_id, a.detail, u.name AS who, u.role, d.label AS computer, a.device_id
+    FROM audit_log a LEFT JOIN users u ON u.id = a.actor_user_id LEFT JOIN devices d ON d.device_id = a.device_id
+    WHERE a.tenant_id = ?1 AND a.branch_id = ?2 AND a.action LIKE ?3 ORDER BY a.at DESC, a.rowid DESC LIMIT ?4`).bind(dev.tenant_id, dev.branch_id, `${prefix}%`, limit).all();
+  return json(200, { entries: results.map((r) => ({ ...r, detail: JSON.parse(r.detail || "{}") })), server_time: nowIso() });
 }
 
 export async function blocks(env, dev, bodyText) {

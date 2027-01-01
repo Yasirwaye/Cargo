@@ -44,6 +44,7 @@
     "delivery.confirm": ["owner", "manager", "counter", "warehouse"],
     "day.close": ["owner", "manager", "counter", "accountant"],
     "day.approve": ["owner", "manager"],
+    "branch.update": ["owner", "manager"],
     "print.record": ["owner", "manager", "counter", "warehouse", "accountant"],
     "user.set_pin": ["owner", "manager", "counter", "warehouse", "accountant"]
   },
@@ -54,6 +55,7 @@
     "warehouse": ["shipments", "operations", "dispatch"],
     "accountant": ["balances", "day_close", "reports"]
   },
+  "report_roles": {"default": ["owner", "manager", "accountant"], "staff_activity": ["owner", "manager"]},
   "reversal_roles": ["owner", "manager", "accountant"],
   "swap_roles": ["owner", "manager", "accountant"],
   "manual_event_blocked": ["MANIFESTED", "HANDED_TO_CARRIER"],

@@ -7,7 +7,7 @@ from pathlib import Path
 
 import segno
 from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QColor, QFont, QFontDatabase, QFontMetricsF, QPainter
+from PySide6.QtGui import QColor, QFont, QFontDatabase, QFontMetricsF, QGuiApplication, QPainter
 
 from printing import code128
 
@@ -20,6 +20,8 @@ UNIT = 10          # the painter works in tenths of a millimetre, so font sizes 
 def load_fonts() -> bool:
     """The two bundled fonts, so every computer prints the same letters. Returns False if they could not be loaded (the system font is used instead)."""
     global _loaded
+    if QGuiApplication.instance() is None:              # Qt crashes (not raises) if fonts are touched before the application object exists
+        raise RuntimeError("Printing needs the Qt application to be running first.")
     if not _loaded:
         ok = [QFontDatabase.addApplicationFont(str(FONT_DIR / name)) >= 0 for name in ("DejaVuSans.ttf", "DejaVuSans-Bold.ttf")]
         _loaded = all(ok)
