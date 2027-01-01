@@ -21,6 +21,23 @@ def when(iso: str) -> str:
         return iso
 
 
+def remember_split(split, ctx, name: str, default=(11, 9)) -> None:
+    """A movable dividing line: it starts where the design puts it, follows the mouse, and stays where you left it (per computer)."""
+    import json
+    split.setHandleWidth(9)
+    split.setToolTip("Drag the line to give one side more room. It stays where you leave it.")
+    saved = ctx.db.get_setting(f"split:{name}")
+    split._restore = json.loads(saved) if saved else None
+    split.splitterMoved.connect(lambda *_: ctx.db.set_setting(f"split:{name}", json.dumps(split.sizes())))
+    split._default = default
+
+
+def place_split(split) -> None:
+    width = max(split.width(), 900)
+    sizes = split._restore if split._restore and len(split._restore) == 2 and sum(split._restore) > 0 else [width * split._default[0] // 20, width * split._default[1] // 20]
+    split.setSizes(sizes)
+
+
 def clear_layout(layout) -> None:
     """Remove everything from a layout, including widgets that sit inside nested row layouts (they would otherwise stay painted on screen)."""
     while layout.count():

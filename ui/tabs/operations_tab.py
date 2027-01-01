@@ -5,7 +5,7 @@ from database.queries import operations, shipments
 from database.queries.permissions import NotAllowed
 from ui.dialogs.operations_dialogs import DeliveryDialog, PackDialog, StepDialog
 from ui.styles.theme_engine import show_error, show_info
-from ui.tabs.common import STATUS_NAMES, clear_layout, fill_table, make_table, selected_id, when
+from ui.tabs.common import STATUS_NAMES, clear_layout, fill_table, make_table, selected_id, when, place_split, remember_split
 from ui.widgets import button, colour, label, page_layout, panel, row
 
 STEP_NAMES = {"CREATED": "Registered", "DELIVERY_CONFIRMED": "Delivery confirmed", "ON_MANIFEST": "Put on manifest", "OFF_MANIFEST": "Taken off manifest", "HANDOVER": "Handed over to the carrier", "PHOTO": "Delivery photo attached", "FILE": "File attached"}
@@ -28,6 +28,7 @@ class OperationsTab(QWidget):
         layout.addLayout(row(self.stage, 1))
         split = self.split = QSplitter(Qt.Orientation.Horizontal)
         self._sized = False
+        remember_split(split, ctx, "operations")
         self.table = make_table(["Reference", "Recipient", "Status", "Days", "Carrier"], [170, 150, 110, 55, 90])
         self.table.itemSelectionChanged.connect(lambda: self.show_detail(selected_id(self.table)))
         split.addWidget(self.table)
@@ -53,8 +54,7 @@ class OperationsTab(QWidget):
         super().showEvent(event)
         if not self._sized:                                   # the list takes the left 55 percent and the detail the right 45, like the design
             self._sized = True
-            width = max(self.split.width(), 900)
-            self.split.setSizes([width * 11 // 20, width * 9 // 20])
+            place_split(self.split)
 
     def refresh(self) -> None:
         keep = self.current

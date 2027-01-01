@@ -174,6 +174,9 @@ QPushButton#tile:disabled {{ background-color: {P.BG_INPUT}; border: 1px solid {
 QLabel#tilePrice {{ color: {P.ACCENT}; font-weight: bold; }}
 QLabel#tileName:disabled, QLabel#tilePrice:disabled {{ color: {P.TEXT_DISABLED}; }}
 
+QSplitter::handle {{ background-color: {P.BORDER}; margin: 6px 3px; border-radius: 2px; }}
+QSplitter::handle:hover {{ background-color: {P.ACCENT}; }}
+
 /* Sidebar, page header, cards with a number on them, and little coloured pills */
 QFrame#sidebar {{ background-color: {P.SIDEBAR}; border: none; }}
 QFrame#sidebar QLabel {{ color: {P.SIDEBAR_TEXT}; background: transparent; }}

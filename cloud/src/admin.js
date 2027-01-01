@@ -143,8 +143,9 @@ export async function admin(env, request, url) {
       const user = await env.DB.prepare("SELECT * FROM users WHERE id = ?1 AND tenant_id = ?2").bind(body.user_id, t).first();
       if (!user) return json(404, { message: "Unknown user." });
       const fresh = /^[0-9a-f]{32}\$[0-9a-f]{64}$/.test(body.pin_hash || "") ? body.pin_hash : "";     // a temporary password, already hashed in the browser
-      const next = { ...user, pin_hash: fresh, must_change_pin: 1, row_rev: user.row_rev + 1 };
-      await env.DB.batch([env.DB.prepare("UPDATE users SET pin_hash = ?3, must_change_pin = 1, row_rev = ?2 WHERE id = ?1").bind(user.id, next.row_rev, fresh), insertLog(env, t, user.branch_id, "users", next),
+      const mustChange = body.must_change === false ? 0 : 1;                   // a password chosen for someone is temporary unless you say otherwise
+      const next = { ...user, pin_hash: fresh, must_change_pin: mustChange, row_rev: user.row_rev + 1 };
+      await env.DB.batch([env.DB.prepare("UPDATE users SET pin_hash = ?3, must_change_pin = ?4, row_rev = ?2 WHERE id = ?1").bind(user.id, next.row_rev, fresh, mustChange), insertLog(env, t, user.branch_id, "users", next),
         audit(env, t, "pin.reset", { user: user.id, name: user.name })]);
       return json(200, { ok: true });
     }

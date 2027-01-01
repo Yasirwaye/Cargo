@@ -8,7 +8,7 @@ from ui.dialogs.manifest_dialogs import UnlockDialog, VoidInvoiceDialog
 from ui.dialogs.print_dialogs import PrintDialog
 from ui.dialogs.shipment_dialogs import CarrierDialog, ChargeDialog, PackageDialog, PaymentDialog, ReverseDialog
 from ui.styles.theme_engine import show_error, show_info
-from ui.tabs.common import STATUS_NAMES, fill_table, fit_height, make_table, money, selected_id, when
+from ui.tabs.common import STATUS_NAMES, fill_table, fit_height, make_table, money, selected_id, when, place_split, remember_split
 from ui.widgets import button, label, page_layout, panel, row
 
 
@@ -29,6 +29,7 @@ class ShipmentsTab(QWidget):
         layout.addLayout(row(self.search, self.status))
         split = self.split = QSplitter(Qt.Orientation.Horizontal)
         self._sized = False
+        remember_split(split, ctx, "shipments")
         self.list = make_table(["Reference", "Customer", "To", "Status", "Balance", "Date"], [170, 140, 130, 100, 110, 130])
         self.list.itemSelectionChanged.connect(self.show_selected)
         split.addWidget(self.list)
@@ -56,8 +57,7 @@ class ShipmentsTab(QWidget):
         super().showEvent(event)
         if not self._sized:                                   # the list takes the left 55 percent and the detail the right 45, like the design
             self._sized = True
-            width = max(self.split.width(), 900)
-            self.split.setSizes([width * 11 // 20, width * 9 // 20])
+            place_split(self.split)
 
     def refresh(self) -> None:
         keep = self.current

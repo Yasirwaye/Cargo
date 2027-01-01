@@ -6,7 +6,7 @@ from database.queries.permissions import NotAllowed
 from ui.dialogs.manifest_dialogs import HandoverDialog, NewManifestDialog
 from ui.dialogs.print_dialogs import PrintDialog
 from ui.styles.theme_engine import show_error, show_info
-from ui.tabs.common import clear_layout, fill_table, make_table, selected_id, when
+from ui.tabs.common import clear_layout, fill_table, make_table, selected_id, when, place_split, remember_split
 from ui.widgets import button, label, page_layout, panel, row
 
 STATUS_TEXT = {"draft": "Being prepared", "sealed": "Sealed, ready to hand over", "dispatched": "Handed over", "cancelled": "Cancelled"}
@@ -25,6 +25,7 @@ class DispatchTab(QWidget):
         layout.addLayout(row(button("New manifest...", self.new_manifest, "secondary"), 1))
         split = self.split = QSplitter(Qt.Orientation.Horizontal)
         self._sized = False
+        remember_split(split, ctx, "dispatch")
         self.list = make_table(["Manifest", "Carrier", "Status", "Shipments", "Parcels", "Created"], [185, 80, 165, 80, 60, 100])
         self.list.itemSelectionChanged.connect(lambda: self.show_manifest(selected_id(self.list)))
         split.addWidget(self.list)
@@ -46,8 +47,7 @@ class DispatchTab(QWidget):
         super().showEvent(event)
         if not self._sized:                                   # the list takes the left 55 percent and the detail the right 45, like the design
             self._sized = True
-            width = max(self.split.width(), 900)
-            self.split.setSizes([width * 11 // 20, width * 9 // 20])
+            place_split(self.split)
 
     def refresh(self) -> None:
         keep = self.current

@@ -44,6 +44,7 @@ def main() -> int:
     results.append(run("The cloud database and the app's database have the same shape", [py, "tools/build_cloud_schema.py", "--check"]))
     results.append(run("The program starts (what the installer build runs)", [py, "app.py", "--selftest"], '"selftest": "ok"'))
     results.append(run("The phone page's script runs in a fake browser", ["node", "tests/js/viewer_page_smoke.js", "cloud/src/viewer.html"], "viewer page smoke ok"))
+    results.append(run("The owner console's script runs in a fake browser", ["node", "tests/js/admin_page_smoke.js", "cloud/src/dashboard.html"], "admin page smoke ok"))
     results.append(run("All automated tests of the app, server, screens, printing, reports, security, recovery (each starts a real local server)",
                        [py, "-m", "unittest", "discover", "-s", "tests", "-t", "."]))
     stop_strays()

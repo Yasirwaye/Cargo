@@ -3,7 +3,7 @@ from PySide6.QtWidgets import QTabWidget, QVBoxLayout, QWidget
 
 # (tab id, title on the tab, the pages inside it in the order shown)
 GROUPS = (("warehouse", "Warehouse", ("operations", "dispatch")), ("money", "Money", ("balances", "day_close", "reports")),
-          ("settings", "Settings", ("staff", "company", "subscription", "management")))
+          ("settings", "Settings", ("staff", "company", "subscription", "review", "management")))
 
 
 class GroupTab(QWidget):
