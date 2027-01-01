@@ -4,16 +4,22 @@ from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtCore import QTimer, Signal
-from PySide6.QtWidgets import QApplication, QFileDialog, QHBoxLayout, QLabel, QMainWindow, QTabWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QFileDialog, QHBoxLayout, QLabel, QMainWindow, QVBoxLayout, QWidget
 
 import config
+from licensing import remember
 from licensing.export import export_all
 from sync import problems
 from sync.cycle import CycleResult, describe
 from sync.engine import RULES
 from ui.lock_notice import LockNotice
 from ui.styles.theme_engine import Palette, apply_theme, show_error, show_info
+from ui.nav import NavStack, Sidebar
 from ui.tabs.balances_tab import BalancesTab
+from ui.tabs.company_tab import CompanyTab
+from ui.tabs.home_tab import HomeTab
+from ui.tabs.staff_tab import StaffTab
+from ui.tabs.subscription_tab import SubscriptionTab
 from ui.tabs.customers_tab import CustomersTab
 from ui.tabs.dayclose_tab import DayCloseTab
 from ui.tabs.dispatch_tab import DispatchTab
@@ -27,6 +33,7 @@ from ui.tabs.shipments_tab import ShipmentsTab
 from ui.widgets import button, colour, label
 
 TABS = {
+    "home": ("Home", HomeTab), "staff": ("Staff", StaffTab), "company": ("Company", CompanyTab), "subscription": ("Subscription", SubscriptionTab),
     "new_shipment": ("New Shipment", NewShipmentTab), "shipments": ("Shipments", ShipmentsTab), "balances": ("Balances", BalancesTab),
     "customers": ("Customers", CustomersTab), "review": ("Review", ReviewTab),
     "dispatch": ("Dispatch", DispatchTab), "operations": ("Operations", OperationsTab), "day_close": ("Day closing", DayCloseTab),
@@ -44,44 +51,49 @@ class MainWindow(QMainWindow):
         self.setMinimumSize(1024, 680)
         central = QWidget()
         self.setCentralWidget(central)
-        layout = QVBoxLayout(central)
-        layout.setContentsMargins(6, 4, 6, 0)
-        layout.setSpacing(2)
+        outer = QHBoxLayout(central)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        self.tabs = NavStack()
+        self.sidebar = Sidebar(self.tabs, ctx.tenant_name or "Labuuh Cargo", ctx.branch_name or "", self.toggle_theme, self.sign_out)
+        self.theme_button, self.sign_out_button = self.sidebar.theme_button, self.sidebar.sign_out_button
+        outer.addWidget(self.sidebar)
+        content = QWidget()
+        layout = QVBoxLayout(content)
+        layout.setContentsMargins(22, 12, 22, 0)
+        layout.setSpacing(6)
+        outer.addWidget(content, 1)
 
         header = QHBoxLayout()
-        header.setContentsMargins(10, 6, 10, 4)
-        header.setSpacing(16)
-        self.title_label = label(f"{ctx.tenant_name}  -  {ctx.branch_name}", "shop")
+        header.setContentsMargins(0, 0, 0, 4)
+        header.setSpacing(14)
+        self.title_label = label("", "pageTitle")
         self.user_label = label("", "caption")
+        self.user_label.hide()
         self.clock_label = label("", "caption")
         self.sync_text = QLabel("Not synced yet")
         self.licence_label = QLabel("")
         self.refused_label = QLabel("")
         header.addWidget(self.title_label)
         header.addStretch()
-        for widget in (self.user_label, self.clock_label, self.sync_text, self.refused_label, self.licence_label):
+        for widget in (self.refused_label, self.licence_label, self.sync_text, self.clock_label):
             header.addWidget(widget)
-        self.theme_button = button("", self.toggle_theme, "quiet")
-        self.theme_button.setToolTip("Switch between the white and the dark look. Remembered on this computer.")
-        header.addWidget(self.theme_button)
-        self.sign_out_button = button("Sign out", self.sign_out, "quiet")
-        header.addWidget(self.sign_out_button)
         layout.addLayout(header)
 
         self.banner = QLabel("")
         self.banner.setWordWrap(True)
         self.banner.hide()
         layout.addWidget(self.banner)
-        self.tabs = QTabWidget()
-        layout.addWidget(self.tabs)
-        self.lock = LockNotice(ctx.machine_id, central)
+        layout.addWidget(self.tabs, 1)
+        self.content = content
+        self.lock = LockNotice(ctx.machine_id, content)
         self.lock.check_requested.connect(self.sync_requested.emit)
         self.lock.export_requested.connect(self.export_data)
         self.lock.hide()
         self.signed_out = False
         self.pages = {}
         self.read_only = False
-        self.tabs.currentChanged.connect(lambda _: self._refresh_current())
+        self.tabs.currentChanged.connect(lambda _: self._page_changed())
 
         self._clock = QTimer(self)
         self._clock.timeout.connect(self._tick)
@@ -95,7 +107,7 @@ class MainWindow(QMainWindow):
     def set_user(self, user) -> None:
         self.user = user
         self.user_label.setText(f"{user['name']} ({user['role']})" if user else "Not signed in")
-        self.sign_out_button.setVisible(bool(user))
+        self.sidebar.set_user(user)
         self.tabs.clear()
         self.management = None
         self.pages = {}
@@ -105,15 +117,29 @@ class MainWindow(QMainWindow):
                 continue
             if tab_id == "management":
                 self.management = ManagementTab(self.ctx, self)
-                self.tabs.addTab(self.management, "Management")
+                self.tabs.addTab(self.management, "Management", "management")
             elif len(TABS[tab_id]) == 2:
                 title, page = TABS[tab_id]
                 self.pages[tab_id] = page(self.ctx, self)
-                self.tabs.addTab(self.pages[tab_id], title)
+                self.tabs.addTab(self.pages[tab_id], title, tab_id)
             else:
                 title, phase, description = TABS[tab_id]
-                self.tabs.addTab(PlaceholderTab(title, phase, description), title)
+                self.tabs.addTab(PlaceholderTab(title, phase, description), title, tab_id)
+        if self.tabs.count():
+            self.tabs.setCurrentIndex(0)                                        # every role lands on Home (or its first page)
         self._place_lock()
+
+    def _page_changed(self) -> None:
+        remember.touch(self.ctx.db, self.ctx.clock)
+        self.title_label.setText(self.tabs.tabText(self.tabs.currentIndex()) if self.tabs.count() else "")
+        self._refresh_current()
+
+    def go(self, tab_id: str) -> None:
+        """Open a page by its id (used by Home's shortcuts)."""
+        if tab_id == "management" and self.management:
+            self.tabs.setCurrentWidget(self.management)
+        elif tab_id in self.pages:
+            self.tabs.setCurrentWidget(self.pages[tab_id])
 
     def _refresh_current(self) -> None:
         page = self.tabs.currentWidget()
@@ -122,6 +148,7 @@ class MainWindow(QMainWindow):
 
     def data_changed(self) -> None:
         """Something was saved on this PC: refresh what is on screen and ask the background sync to send it soon."""
+        remember.touch(self.ctx.db, self.ctx.clock)
         self._refresh_current()
         self.refresh_refused()
         self.sync_requested.emit()
@@ -133,6 +160,7 @@ class MainWindow(QMainWindow):
             page.open_shipment(shipment_id)
 
     def sign_out(self) -> None:
+        remember.forget(self.ctx.db)                 # signing out always ends "keep me signed in"
         self.signed_out = True
         self.set_user(None)
 
@@ -185,10 +213,12 @@ class MainWindow(QMainWindow):
         self.ctx.db.set_setting("theme", new)
         self._theme_button_text()
         self.refresh_licence()
+        self.sidebar.refresh_icons()
         self._refresh_current()
 
     def _theme_button_text(self) -> None:
-        self.theme_button.setText("Dark theme" if Palette.name == "light" else "White theme")
+        self.theme_button.setText("  Dark theme" if Palette.name == "light" else "  White theme")
+        self.sidebar.refresh_icons()
 
     def server_restore_notice(self) -> None:
         """If the server's database was rebuilt from a backup, say so until a manager has dealt with it (Management > Re-send all my data)."""
@@ -205,7 +235,7 @@ class MainWindow(QMainWindow):
         self.banner.show()
 
     def _place_lock(self) -> None:
-        self.lock.setGeometry(self.tabs.geometry())
+        self.lock.setGeometry(self.tabs.geometry())      # the lock covers the page area only; the sidebar stays
         self.lock.raise_()
 
     def resizeEvent(self, event) -> None:

@@ -10,13 +10,17 @@ THEMES = {
         BG_DARK="#0B132B", BG_CARD="#141E38", BG_INPUT="#0D1630", BG_SECONDARY="#1B2747", BG_HOVER="#26345A", BG_SELECTED="#10304A",
         BORDER="#26345A", BORDER_LIGHT="#3E4E7A", BORDER_INPUT="#26345A", TEXT_PRIMARY="#FFFFFF", TEXT_SECONDARY="#94A3B8", TEXT_MUTED="#94A3B8", TEXT_DISABLED="#64748B",
         ACCENT="#00E5FF", ON_ACCENT="#0B132B", PRIMARY="#00E5FF", PRIMARY_TEXT="#0B132B", SEGMENT_ON="#3E4E7A", SEGMENT_ON_TEXT="#FFFFFF",
-        SUCCESS="#10B981", WARNING="#F59E0B", DANGER="#F87171", DANGER_FILL="#DC2626"),
+        SUCCESS="#10B981", WARNING="#F59E0B", DANGER="#F87171", DANGER_FILL="#DC2626",
+        SIDEBAR="#0A1024", SIDEBAR_TEXT="#AAB6D0", SIDEBAR_HOVER="#141C38", SIDEBAR_ACTIVE="#1B2750", SIDEBAR_ACCENT="#00E5FF", SIDEBAR_LINE="#1B2750",
+        TINT_GREEN="#12372E", TINT_AMBER="#3E3010", TINT_RED="#3F1B22", TINT_BLUE="#12304A", TINT_GREY="#1B2747", ROW_ALT="#101A33"),
     # the "white" theme: a warm off-white page, white cards, dark text, a yellow main button and teal for choices, like a parcel carrier's website
     "light": dict(
         BG_DARK="#FAF9F7", BG_CARD="#FFFFFF", BG_INPUT="#FFFFFF", BG_SECONDARY="#F1EEE9", BG_HOVER="#E7E2DB", BG_SELECTED="#E3F0F1",
         BORDER="#DDD8D0", BORDER_LIGHT="#9A948B", BORDER_INPUT="#8A847C", TEXT_PRIMARY="#1F1A16", TEXT_SECONDARY="#625B53", TEXT_MUTED="#625B53", TEXT_DISABLED="#A29B92",
         ACCENT="#1E6F78", ON_ACCENT="#FFFFFF", PRIMARY="#F5C542", PRIMARY_TEXT="#2A1D0C", SEGMENT_ON="#3A7F86", SEGMENT_ON_TEXT="#FFFFFF",
-        SUCCESS="#1E8E5A", WARNING="#A85E00", DANGER="#C62828", DANGER_FILL="#C62828"),
+        SUCCESS="#1E8E5A", WARNING="#A85E00", DANGER="#C62828", DANGER_FILL="#C62828",
+        SIDEBAR="#17323A", SIDEBAR_TEXT="#C9DADD", SIDEBAR_HOVER="#1F424C", SIDEBAR_ACTIVE="#285764", SIDEBAR_ACCENT="#F5C542", SIDEBAR_LINE="#2C5260",
+        TINT_GREEN="#E3F4EA", TINT_AMBER="#FFF1CC", TINT_RED="#FBE4E4", TINT_BLUE="#E3EEF8", TINT_GREY="#EFEBE5", ROW_ALT="#FBFAF8"),
 }
 
 
@@ -170,16 +174,55 @@ QPushButton#tile:disabled {{ background-color: {P.BG_INPUT}; border: 1px solid {
 QLabel#tilePrice {{ color: {P.ACCENT}; font-weight: bold; }}
 QLabel#tileName:disabled, QLabel#tilePrice:disabled {{ color: {P.TEXT_DISABLED}; }}
 
+/* Sidebar, page header, cards with a number on them, and little coloured pills */
+QFrame#sidebar {{ background-color: {P.SIDEBAR}; border: none; }}
+QFrame#sidebar QLabel {{ color: {P.SIDEBAR_TEXT}; background: transparent; }}
+QLabel#brandName {{ color: #FFFFFF; font-size: 15px; font-weight: bold; }}
+QLabel#brandSub {{ color: {P.SIDEBAR_TEXT}; font-size: 11px; }}
+QLabel#brandMark {{ background-color: {P.SIDEBAR_ACCENT}; color: {P.SIDEBAR}; border-radius: 10px; font-size: 16px; font-weight: bold; min-width: 40px; max-width: 40px; min-height: 40px; max-height: 40px; qproperty-alignment: AlignCenter; }}
+QLabel#navGroup {{ color: {P.SIDEBAR_TEXT}; font-size: 10px; font-weight: bold; letter-spacing: 1px; padding: 10px 14px 2px 14px; }}
+QFrame#sidebarLine {{ background-color: {P.SIDEBAR_LINE}; max-height: 1px; min-height: 1px; border: none; }}
+QPushButton#nav {{
+    background: transparent; color: {P.SIDEBAR_TEXT}; border: none; border-left: 3px solid transparent; border-radius: 0; text-align: left;
+    min-height: 38px; padding: 0 14px 0 13px; font-size: 13px; font-weight: normal;
+}}
+QPushButton#nav:hover {{ background-color: {P.SIDEBAR_HOVER}; color: #FFFFFF; }}
+QPushButton#nav:checked {{ background-color: {P.SIDEBAR_ACTIVE}; color: #FFFFFF; border-left: 3px solid {P.SIDEBAR_ACCENT}; font-weight: bold; }}
+QPushButton#navFoot {{ background: transparent; color: {P.SIDEBAR_TEXT}; border: none; text-align: left; min-height: 30px; padding: 0 14px; font-weight: normal; font-size: 12px; }}
+QPushButton#navFoot:hover {{ color: #FFFFFF; background-color: {P.SIDEBAR_HOVER}; }}
+QLabel#avatar {{ background-color: {P.SIDEBAR_ACTIVE}; color: #FFFFFF; border-radius: 16px; font-weight: bold; min-width: 32px; max-width: 32px; min-height: 32px; max-height: 32px; qproperty-alignment: AlignCenter; }}
+QLabel#userName {{ color: #FFFFFF; font-weight: bold; font-size: 12px; }}
+QLabel#pageTitle {{ font-size: 22px; font-weight: bold; }}
+QLabel#pageSub {{ color: {P.TEXT_MUTED}; font-size: 12px; }}
+QFrame#kpi {{ background-color: {P.BG_CARD}; border: 1px solid {P.BORDER}; border-radius: 14px; }}
+QLabel#kpiTitle {{ color: {P.TEXT_MUTED}; font-size: 12px; font-weight: bold; }}
+QLabel#kpiValue {{ font-size: 28px; font-weight: bold; }}
+QLabel#kpiSub {{ color: {P.TEXT_MUTED}; font-size: 12px; }}
+QLabel#kpiIcon {{ background-color: {P.TINT_BLUE}; border-radius: 18px; min-width: 36px; max-width: 36px; min-height: 36px; max-height: 36px; qproperty-alignment: AlignCenter; }}
+QPushButton#rowLink {{ background: transparent; border: none; border-bottom: 1px solid {P.BORDER}; border-radius: 0; text-align: left; min-height: 40px; padding: 0 6px; font-weight: normal; font-size: 13px; }}
+QPushButton#rowLink:hover {{ background-color: {P.BG_SECONDARY}; }}
+QLabel#pillGreen, QLabel#pillAmber, QLabel#pillRed, QLabel#pillBlue, QLabel#pillGrey {{ border-radius: 9px; padding: 2px 10px; font-size: 11px; font-weight: bold; }}
+QLabel#pillGreen {{ background-color: {P.TINT_GREEN}; color: {P.SUCCESS}; }}
+QLabel#pillAmber {{ background-color: {P.TINT_AMBER}; color: {P.WARNING}; }}
+QLabel#pillRed {{ background-color: {P.TINT_RED}; color: {P.DANGER}; }}
+QLabel#pillBlue {{ background-color: {P.TINT_BLUE}; color: {P.ACCENT}; }}
+QLabel#pillGrey {{ background-color: {P.TINT_GREY}; color: {P.TEXT_MUTED}; }}
+QPushButton#danger {{ background-color: {P.DANGER_FILL}; color: #FFFFFF; border: 1px solid {P.DANGER_FILL}; min-height: 28px; padding: 0 12px; font-size: 12px; }}
+QPushButton#danger:hover {{ border-color: {P.TEXT_PRIMARY}; }}
+QPushButton#smallAction {{ min-height: 28px; padding: 0 12px; font-size: 12px; border-radius: 6px; }}
+
 /* Tables */
 QTableWidget {{
     background: transparent; border: none; gridline-color: transparent; outline: none;
     selection-background-color: {P.BG_SECONDARY}; selection-color: {P.TEXT_PRIMARY};
 }}
+QTableWidget {{ alternate-background-color: {P.ROW_ALT}; }}
 QTableWidget::item {{ border-bottom: 1px solid {P.BORDER}; padding: 0 8px; }}
+QTableWidget::item:selected {{ background-color: {P.BG_SELECTED}; color: {P.TEXT_PRIMARY}; }}
 QHeaderView {{ background: transparent; border: none; }}
 QHeaderView::section {{
-    background: transparent; color: {P.TEXT_MUTED}; border: none; border-bottom: 1px solid {P.BORDER_LIGHT};
-    padding: 6px 8px; font-size: 12px; font-weight: normal;
+    background-color: {P.BG_SECONDARY}; color: {P.TEXT_MUTED}; border: none; border-bottom: 1px solid {P.BORDER_LIGHT};
+    padding: 8px 8px; font-size: 11px; font-weight: bold;
 }}
 
 /* Scrolling */

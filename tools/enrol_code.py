@@ -33,6 +33,8 @@ def main(argv=None) -> int:
     parser.add_argument("--branch", default="NBO")
     parser.add_argument("--label", default="Computer")
     parser.add_argument("--days", type=int, default=30, help="how long this computer's licence runs from today")
+    parser.add_argument("--save", action="store_true", help="also write enrol.json into the data folder so the program connects itself the first time (no typing)")
+    parser.add_argument("--file", help="write enrol.json to this folder instead (for example the folder that holds Setup.exe)")
     args = parser.parse_args(argv)
     overview = call(args.server, "GET", "overview")
     branch = next((b for b in overview["branches"] if b["tenant_id"] == args.company and b["code"].upper() == args.branch.upper()), None)
@@ -42,6 +44,12 @@ def main(argv=None) -> int:
     print(f"\nOne-time code for {args.label} at {args.company} ({args.branch}), shown ONCE, valid until {answer['expires_at']}:\n")
     print(f"        {answer['code']}\n")
     print(f"In the program: Server address  {args.server}\n                Code            {answer['code']}   (only these 14 characters, nothing before them)")
+    if args.save or args.file:
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+        from sync import provisioning
+        folder = Path(args.file) if args.file else Path(os.environ.get("LBC_DATA_DIR") or Path.home() / ".labuuh_cargo")
+        path = provisioning.write(folder, args.server, answer["code"], args.label)
+        print(f"Saved {path}. Open the program: it connects by itself. The file is removed after it is used.")
     return 0
 
 

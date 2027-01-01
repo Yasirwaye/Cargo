@@ -1,4 +1,6 @@
-from PySide6.QtWidgets import QComboBox, QDialog, QVBoxLayout
+from PySide6.QtWidgets import QCheckBox, QComboBox, QDialog, QVBoxLayout
+
+from licensing import remember
 
 from ui.dialogs.pin_dialogs import ChoosePinDialog, pin_box
 from ui.widgets import button, label, row
@@ -22,8 +24,11 @@ class SignInDialog(QDialog):
         self.pin.returnPressed.connect(self.attempt)
         self.message = label("", "hint")
         self.message.setWordWrap(True)
+        self.keep = QCheckBox("Keep me signed in on this computer (12 hours)")
+        self.keep.setToolTip("Next time the program opens you go straight in. Signing out turns this off. Do not use it on a shared computer.")
         layout.addWidget(self.names)
         layout.addWidget(self.pin)
+        layout.addWidget(self.keep)
         layout.addWidget(self.message)
         layout.addLayout(row(button("Sign in", self.attempt, "primary")))
         layout.addLayout(row(button("Reload staff list", self.reload, "quiet"), 1))
@@ -58,6 +63,7 @@ class SignInDialog(QDialog):
             result = "ok"
         if result == "ok":
             self.user = person
+            remember.remember(self.ctx.db, user_id, self.ctx.clock) if self.keep.isChecked() else remember.forget(self.ctx.db)
             self.accept()
             return True
         self.pin.clear()

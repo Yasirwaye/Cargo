@@ -38,6 +38,18 @@ class LicenceService:
         except ValueError:
             return {}
 
+    def details(self) -> dict:
+        """What the signed licence says, for the Subscription page: {} when there is no valid licence on this computer."""
+        token = self.db.get_setting("licence_token")
+        if not token:
+            return {}
+        try:
+            data = lockstate.read_licence(token, self.machine_id, self.public_key)
+        except ValueError:
+            return {}
+        left = (date.fromisoformat(data["expires_at"]) - self.today()).days
+        return {"status": data["status"], "paid_until": data["expires_at"], "days_left": left, "grace_days": data["grace_days"], "lock_level": data["lock_level"], "features": data.get("features") or {}}
+
     def refresh(self) -> bool:
         """Ask the server for the licence. True if a valid newer one was saved. Offline is not an error: the saved licence keeps working."""
         self.last_problem = ""

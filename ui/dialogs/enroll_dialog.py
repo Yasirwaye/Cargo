@@ -9,7 +9,7 @@ from ui.widgets import button, label, row
 class EnrollDialog(QDialog):
     """First run on a new computer: the owner gives you a one-time code. It registers this computer with the company."""
 
-    def __init__(self, ctx, parent=None):
+    def __init__(self, ctx, parent=None, prefill: dict = None):
         super().__init__(parent)
         self.ctx = ctx
         self.setWindowTitle("Connect this computer")
@@ -25,6 +25,9 @@ class EnrollDialog(QDialog):
         self.code.setPlaceholderText("One-time code, like ABCD-EFGH-JKLM")
         self.name = QLineEdit()
         self.name.setPlaceholderText("Name of this computer, for example Counter 1")
+        for key, edit in (("server", self.server), ("code", self.code), ("label", self.name)):
+            if (prefill or {}).get(key):
+                edit.setText(prefill[key])
         self.message = label("", "hint")
         self.message.setWordWrap(True)
         for widget in (self.server, self.code, self.name, self.message):

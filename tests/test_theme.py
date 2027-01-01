@@ -46,11 +46,11 @@ class ThemeTests(unittest.TestCase):
 
     def test_each_theme_paints_every_page_with_its_own_colours_and_the_switch_is_remembered(self):
         window = self.window()
-        self.assertEqual(window.theme_button.text(), "White theme")                      # it offers what it would switch to
+        self.assertEqual(window.theme_button.text().strip(), "White theme")                      # it offers what it would switch to
         dark = window.grab().toImage()
         self.assertLess(brightness(dark), 60)
         window.toggle_theme()
-        self.assertEqual((Palette.name, window.theme_button.text(), self.ctx.db.get_setting("theme")), ("light", "Dark theme", "light"))
+        self.assertEqual((Palette.name, window.theme_button.text().strip(), self.ctx.db.get_setting("theme")), ("light", "Dark theme", "light"))
         for tab in window.pages.values():
             window.tabs.setCurrentWidget(tab)
             tab.refresh() if hasattr(tab, "refresh") else None

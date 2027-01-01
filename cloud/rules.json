@@ -53,11 +53,11 @@
     "user.set_pin": ["owner", "manager", "counter", "warehouse", "accountant"]
   },
   "tabs": {
-    "owner": ["new_shipment", "shipments", "operations", "balances", "dispatch", "day_close", "customers", "reports", "review", "management"],
-    "manager": ["new_shipment", "shipments", "operations", "balances", "dispatch", "day_close", "customers", "reports", "review", "management"],
-    "counter": ["new_shipment", "shipments", "operations", "balances", "day_close", "customers"],
-    "warehouse": ["shipments", "operations", "dispatch"],
-    "accountant": ["balances", "day_close", "reports"]
+    "owner": ["home", "new_shipment", "shipments", "operations", "balances", "dispatch", "day_close", "customers", "reports", "review", "staff", "company", "subscription", "management"],
+    "manager": ["home", "new_shipment", "shipments", "operations", "balances", "dispatch", "day_close", "customers", "reports", "review", "staff", "company", "subscription", "management"],
+    "counter": ["home", "new_shipment", "shipments", "operations", "balances", "day_close", "customers"],
+    "warehouse": ["home", "shipments", "operations", "dispatch"],
+    "accountant": ["home", "balances", "day_close", "reports"]
   },
   "report_roles": {"default": ["owner", "manager", "accountant"], "staff_activity": ["owner", "manager"]},
   "reversal_roles": ["owner", "manager", "accountant"],

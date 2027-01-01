@@ -29,6 +29,7 @@ Type: filesandordirs; Name: "{app}\Licences"
 
 [Files]
 Source: "..\dist\Labuuh Cargo\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
+Source: "{src}\enrol.json"; DestDir: "{app}"; Flags: external skipifsourcedoesntexist
 Source: "..\build\licenses\*"; DestDir: "{app}\Licences"; Flags: ignoreversion
 
 [Icons]

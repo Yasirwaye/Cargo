@@ -36,6 +36,9 @@ Other ways to open it:
 4. The test company's staff are "Test ..." people (no PINs yet: each chooses a PIN at first sign-in). Follow `docs/UAT-SCRIPT.md`, printing to "Microsoft Print to PDF" if no real printer is attached.
 5. On Windows also check: the program survives closing and reopening with the data intact; the printers list shows your printers (Management > Printing settings); the phone page opens at `https://labuuh-cargo-test.yasirwaye.workers.dev/view` with a viewer made in the app.
 
+### The look and first run
+`python tools/demo.py --training` opens the left-hand layout with Home. `python tools/enrol_code.py --server URL --company ID --save` writes `enrol.json` into `~/.labuuh_cargo`; then `python app.py` connects with no typing. The automated checks for these are in `tests/test_home_and_first_run.py`.
+
 ## 1. The automated tests
 
 | What | Command | Takes | Should end with |

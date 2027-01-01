@@ -12,8 +12,8 @@ For the person installing (you, or the company's IT helper). Allow about 30 minu
 ## On each Windows computer
 
 1. Run `LabuuhCargo-setup.exe`. Windows may say "Windows protected your PC" (the program is not code-signed yet): choose **More info > Run anyway**. Accept the default folder.
-2. Open **Labuuh Cargo**. It asks for the server address (already filled in) and the **one-time code**. Type the code. The computer is now registered; the first sync fetches the staff list.
-3. Each person chooses **their own PIN** the first time they sign in (not 1234 or 0000).
+2. Open **Labuuh Cargo**. **Nothing to type if you made an `enrol.json`** (`python tools/enrol_code.py ... --file <folder>` writes it; put it beside `LabuuhCargo-setup.exe` before installing, or in `C:\ProgramData\LabuuhCargo`): the computer connects itself. Without the file the program asks for the server address (already filled in) and the **one-time code**; type or paste it. The file is used once and removed. The first sync fetches the staff list.
+3. Each person chooses **their own PIN** the first time they sign in (not 1234 or 0000). On a computer used by one person they can tick **Keep me signed in on this computer (12 hours)**: the program then opens straight into Home. Signing out turns it off.
 4. Check the clock: the date and time must be right (the program tells you if not).
 5. Windows: **Settings > Bluetooth & devices > Printers**: install the label printer and the A4 printer and print the driver's own test page.
 

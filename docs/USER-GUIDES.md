@@ -5,6 +5,9 @@ Everyone: sign in with your own name and PIN. Never share your PIN. Tabs you do 
 ## The look
 The program opens white. The button at the top right (**Dark theme** / **White theme**) switches the look on that computer and remembers it. New Shipment is six short steps in one column; the total and **Save shipment** stay at the bottom.
 
+## Finding your way
+The dark-teal bar on the left lists your pages in groups (WORK, MONEY, CONTROL); you only see what your role may use. **Home** shows today in numbers, what needs attention (click a line to go there), the last seven days and buttons for the common jobs. Managers also have **Staff** (add people, change roles, switch off, temporary PIN), **Company** (name and address printed on documents) and **Subscription** (paid until, days left, who to call). The sun/moon button at the bottom switches the white and dark look; Sign out is below it.
+
 ## Counter staff
 - **New Shipment**: pick or type the sender, the recipient, each package's weight and size, charges in KES (or USD), payment if paid now. *Save shipment*. If the customer pays more than is due, the payment screen says how much **change to give back** and in which currency.
 - **Shipments**: search; open one to add a payment, a charge, a package, edit notes, set carrier and tracking after booking on the carrier's website, and **Print**: labels (one per package, plus a master label), consignment note (two copies), invoice, receipt. Printing the same thing again is a **REPRINT**: you give a reason and the page is marked.

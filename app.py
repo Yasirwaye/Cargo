@@ -9,6 +9,9 @@ from PySide6.QtWidgets import QApplication, QMessageBox
 
 import config
 from app_context import AppContext
+from licensing import remember
+from sync import provisioning
+from sync.http import Offline, Refused
 from sync.qt_worker import SyncController
 from ui.dialogs.enroll_dialog import EnrollDialog
 from ui.dialogs.signin_dialog import SignInDialog
@@ -115,8 +118,17 @@ def main() -> int:
         logger.critical("Startup failed", exc_info=True)
         QMessageBox.critical(None, f"{config.APP_NAME} could not start", f"{exc}\n\nDetails were saved to:\n{config.LOG_PATH}")
         return 1
-    if not ctx.enrolled and not EnrollDialog(ctx).exec():
-        return 0
+    if not ctx.enrolled:
+        path, data = provisioning.find(ctx.data_dir)                           # zero typing: an enrol.json placed by whoever installed the program
+        if data:
+            try:
+                ctx.db.set_setting("device_label", data["label"])
+                ctx.enroll(data["server"], data["code"])
+                provisioning.used(path)
+            except (Refused, Offline, ValueError) as error:
+                logger.warning("Automatic enrolment failed: %s", error)
+        if not ctx.enrolled and not EnrollDialog(ctx, prefill=data).exec():        # it fell through: show the box with what the file said already typed in
+            return 0
     window = MainWindow(ctx)
     controller = SyncController(ctx, app)
     controller.cycle_done.connect(window.apply_cycle)
@@ -137,7 +149,11 @@ def main() -> int:
             run_cycle(ctx)
         finally:
             QApplication.restoreOverrideCursor()
-    if not sign_in(window, ctx):
+    person = remember.remembered(ctx.db, ctx.accounts, ctx.clock)               # "keep me signed in" from a recent session
+    if person:
+        window.signed_out = False
+        window.set_user(person)
+    elif not sign_in(window, ctx):
         return 0
     window.sign_out_button.clicked.connect(lambda: QTimer.singleShot(0, lambda: sign_in(window, ctx) or app.quit()))
     return app.exec()
