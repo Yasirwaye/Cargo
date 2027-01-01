@@ -1,5 +1,6 @@
 // The owner's dashboard API. Not for shipping companies: it is protected by a secret token that only the platform owner holds.
 import { viewerHash } from "./viewer.js";
+import { publish, forgetMinimum } from "./releases.js";
 import { json, nairobiToday, nowIso, rules, sha256hex } from "./lib.js";
 
 const insertLog = (env, tenantId, branchId, tbl, row) =>
@@ -75,6 +76,54 @@ export async function admin(env, request, url) {
         .bind(body.device_id, expires, body.status || lic.status, body.grace_days ?? lic.grace_days, body.lock_level || lic.lock_level), audit(env, t, "licence.change", body)]);
       return json(200, { expires_at: expires });
     }
+    case "POST license/company": {                         // the same change for every computer of a company: the trial end date, a lock, the lock level, grace days
+      const devices = (await env.DB.prepare("SELECT l.* FROM licenses l JOIN devices d ON d.device_id = l.device_id WHERE d.tenant_id = ?1 AND d.status = 'ACTIVE'").bind(t).all()).results;
+      if (!devices.length) return json(404, { message: "This company has no computers yet." });
+      const statements = devices.map((lic) => {
+        const expires = body.expires_at || (body.extend_days ? addDays(lic.expires_at > nairobiToday() ? lic.expires_at : nairobiToday(), body.extend_days) : lic.expires_at);
+        return env.DB.prepare("UPDATE licenses SET expires_at = ?2, status = ?3, grace_days = ?4, lock_level = ?5 WHERE device_id = ?1")
+          .bind(lic.device_id, expires, body.status || lic.status, body.grace_days ?? lic.grace_days, body.lock_level || lic.lock_level);
+      });
+      await env.DB.batch([...statements, audit(env, t, "licence.company", body)]);
+      return json(200, { computers: devices.length });
+    }
+    case "POST tenants/features": {                        // switches: the phone viewer and the reports can be turned off per company
+      const allowed = ["viewer", "reports"];
+      const features = Object.fromEntries(Object.entries(body.features || {}).filter(([k, v]) => allowed.includes(k) && typeof v === "boolean"));
+      const tenant = await env.DB.prepare("SELECT features FROM tenants WHERE id = ?1").bind(t).first();
+      if (!tenant) return json(404, { message: "Unknown company." });
+      const next = { ...JSON.parse(tenant.features || "{}"), ...features };
+      await env.DB.batch([env.DB.prepare("UPDATE tenants SET features = ?2 WHERE id = ?1").bind(t, JSON.stringify(next)), audit(env, t, "tenant.features", features)]);
+      return json(200, { features: next });
+    }
+    case "POST tenants/note":
+      await env.DB.batch([env.DB.prepare("UPDATE tenants SET note = ?2 WHERE id = ?1").bind(t, String(body.note || "").slice(0, 500)), audit(env, t, "tenant.note", {})]);
+      return json(200, { ok: true });
+    case "POST releases": {                                // a release that was signed on the owner's computer (tools/release.py)
+      try { const data = await publish(env, body.token); await env.DB.batch([audit(env, null, "release.publish", { version: data.version, minimum: data.minimum_version })]); return json(200, { version: data.version, minimum_version: data.minimum_version }); }
+      catch (error) { return json(400, { message: error.message }); }
+    }
+    case "POST releases/minimum": {
+      if (!/^\d+(\.\d+){1,3}$/.test(body.version || "")) return json(400, { message: "Write a version like 0.2.0." });
+      await env.DB.batch([env.DB.prepare("INSERT OR REPLACE INTO platform_settings (key, value) VALUES ('minimum_version', ?1)").bind(body.version), audit(env, null, "release.minimum", { version: body.version })]);
+      forgetMinimum();
+      return json(200, { minimum_version: body.version });
+    }
+    case "GET releases": {
+      const [list, setting] = await env.DB.batch([env.DB.prepare("SELECT id, version, minimum_version, published_at FROM releases ORDER BY published_at DESC"), env.DB.prepare("SELECT value FROM platform_settings WHERE key = 'minimum_version'")]);
+      return json(200, { releases: list.results, minimum_version: setting.results[0]?.value || null });
+    }
+    case "GET backup": {                                   // a logical copy of the whole database, a page at a time (the dashboard and tools/d1_backup.py assemble the file)
+      const table = url.searchParams.get("table");
+      if (!table) {
+        const { results } = await env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '\\_%' ESCAPE '\\' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'd1_%' AND name NOT LIKE '_cf_%' ORDER BY name").all();
+        return json(200, { tables: results.map((r) => r.name) });
+      }
+      if (!/^[a-z_]+$/.test(table)) return json(400, { message: "Bad table." });
+      const after = Number(url.searchParams.get("after") || 0);
+      const { results } = await env.DB.prepare(`SELECT rowid AS _rowid, * FROM ${table} WHERE rowid > ?1 ORDER BY rowid LIMIT 200`).bind(after).all();
+      return json(200, { rows: results, next: results.length === 200 ? results[results.length - 1]._rowid : null });
+    }
     case "POST devices/revoke":
       await env.DB.batch([env.DB.prepare("UPDATE devices SET status = 'REVOKED' WHERE device_id = ?1").bind(body.device_id), audit(env, t, "device.revoke", body)]);
       return json(200, { ok: true });
@@ -96,7 +145,7 @@ export async function admin(env, request, url) {
       return json(200, { ok: true });
     case "GET overview": {
       const [tenants, branches, devices, users, viewers] = await env.DB.batch([
-        env.DB.prepare("SELECT * FROM tenants ORDER BY name"), env.DB.prepare("SELECT id, tenant_id, code, name, status FROM branches ORDER BY code"),
+        env.DB.prepare("SELECT id, name, reference_prefix, status, max_active_branches, max_devices_per_branch, created_at, features, note FROM tenants ORDER BY name"), env.DB.prepare("SELECT id, tenant_id, code, name, status FROM branches ORDER BY code"),
         env.DB.prepare("SELECT d.device_id, d.tenant_id, d.branch_id, d.label, d.status, d.app_version, d.last_sync_at, l.status AS lic_status, l.expires_at, l.grace_days, l.lock_level FROM devices d LEFT JOIN licenses l ON l.device_id = d.device_id ORDER BY d.last_sync_at DESC"),
         env.DB.prepare("SELECT id, tenant_id, branch_id, name, role, status, pin_hash = '' AS no_pin FROM users ORDER BY name"), env.DB.prepare("SELECT id, tenant_id, branch_id, name, status FROM viewers")]);
       return json(200, { tenants: tenants.results, branches: branches.results, devices: devices.results, users: users.results, viewers: viewers.results, today: nairobiToday() });
@@ -111,7 +160,8 @@ export async function admin(env, request, url) {
       return json(200, out);
     }
     case "GET audit": {
-      const { results } = await env.DB.prepare("SELECT * FROM audit_log WHERE tenant_id = ?1 ORDER BY at DESC LIMIT 200").bind(url.searchParams.get("tenant_id")).all();
+      const prefix = (url.searchParams.get("action") || "").replace(/[^a-z._]/g, "");
+      const { results } = await env.DB.prepare("SELECT * FROM audit_log WHERE tenant_id = ?1 AND action LIKE ?2 ORDER BY at DESC LIMIT 200").bind(url.searchParams.get("tenant_id"), `${prefix}%`).all();
       return json(200, { audit: results });
     }
     default: return json(404, { message: "Not found" });

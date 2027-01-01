@@ -112,7 +112,7 @@ class ManagementSyncTests(p2.Base):
         only_users = remote.activity(a.api, "user.")
         self.assertTrue(only_users and all(e["action"].startswith("user.") for e in only_users))
         self.assertEqual(remote.check_for_updates(a.api, "0.1.0")["state"], "current")
-        self.assertEqual(remote.check_for_updates(a.api, "0.0.1")["state"], "too_old")
+        self.assertEqual(remote.check_for_updates(a.api, "0.0.1")["state"], "available")      # no minimum has been set by the owner, so an older program is only told an update exists
 
     def test_the_update_check_compares_versions_properly(self):
         class Fake:

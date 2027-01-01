@@ -20,6 +20,7 @@ class CycleResult:
     rejected: int = 0
     pulled: int = 0
     error: str = ""
+    upgrade_required: bool = False
 
 
 def run_cycle(ctx) -> CycleResult:
@@ -44,6 +45,7 @@ def run_cycle(ctx) -> CycleResult:
         result.clock_wrong, result.error = True, str(error)
     except (Offline, Refused) as error:
         result.error = str(error)
+        result.upgrade_required = isinstance(error, Refused) and error.status == 426
     except Exception as error:  # noqa: BLE001  a bug here must never close the app
         logger.exception("Sync cycle failed")
         result.error = f"Unexpected problem: {error}"
@@ -59,6 +61,8 @@ def describe(result: CycleResult, now: float = None) -> tuple:
     """(text, colour name) for the header. The colours warn as unsent changes get older: 1 hour, 8 hours, 24 hours."""
     if result.clock_wrong:
         return "Check this computer's date and time", "DANGER"
+    if result.upgrade_required:
+        return f"Update needed, {result.pending} waiting", "DANGER"
     if result.locked:
         return f"Locked, {result.pending} waiting", "DANGER"
     age = result.oldest_pending_age or 0

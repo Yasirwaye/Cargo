@@ -93,6 +93,60 @@ class StaffDialog(_Dialog):
         show_info(self, "Temporary PIN", f"The temporary PIN for {person['name']} is {pin}.\n\nTell them privately.")
 
 
+class ViewersDialog(_Dialog):
+    """People who may LOOK at the branch from a phone (shipments, totals, balances), never change anything. Made by an owner or manager."""
+
+    def __init__(self, ctx, user, parent=None):
+        super().__init__("Phone viewers", parent, width=560)
+        self.ctx, self.user = ctx, user
+        self.table = make_table(["Login name", "Name", "Status"], [150, 220, 100])
+        self.table.setMinimumHeight(160)
+        self.name, self.pin = QLineEdit(), QLineEdit()
+        self.name.setPlaceholderText("Name of the person")
+        self.pin.setPlaceholderText("A 6-digit PIN for them (not 123456 or 111111)")
+        self.pin.setMaxLength(6)
+        self.layout_.addWidget(label(f"They open  {ctx.db.get_setting('server_url')}/view  on their phone and sign in with the login name and PIN shown here. The page is read only and signs out by itself.", "caption"))
+        self.layout_.addWidget(self.table)
+        self.layout_.addLayout(row(button("Switch off / on", self.toggle, "quiet"), 1))
+        self.layout_.addWidget(self.name)
+        self.layout_.addWidget(self.pin)
+        self.layout_.addLayout(row(button("Add this viewer", self.add, "secondary"), 1))
+        self.layout_.addWidget(self.message)
+        self.layout_.addLayout(row(button("Done", self.accept, "primary")))
+        self.load()
+
+    def _guard(self, action):
+        try:
+            return action()
+        except (Offline, Locked) as error:
+            self.message.setText(f"This needs the internet: {error}")
+        except Refused as error:
+            self.message.setText(error.body.get("message") or str(error))
+        return None
+
+    def load(self) -> None:
+        self.items = self._guard(lambda: remote.viewers(self.ctx.api, self.user["id"])) or []
+        fill_table(self.table, [[v["id"], v["name"], "Working" if v["status"] == "ACTIVE" else "Switched off"] for v in self.items], ids=[v["id"] for v in self.items])
+
+    def add(self) -> None:
+        made = self._guard(lambda: remote.create_viewer(self.ctx.api, self.user["id"], self.name.text(), self.pin.text()))
+        if not made:
+            return
+        self.message.setText("")
+        self.name.clear()
+        self.pin.clear()
+        self.load()
+        show_info(self, "Viewer added", f"Login name: {made['id']}\nPIN: the one you typed\nAddress: {self.ctx.db.get_setting('server_url')}/view\n\nTell them privately.")
+
+    def toggle(self) -> None:
+        chosen = next((v for v in self.items if v["id"] == selected_id(self.table)), None)
+        if not chosen:
+            self.message.setText("Select a viewer in the table first.")
+            return
+        if self._guard(lambda: remote.set_viewer_status(self.ctx.api, self.user["id"], chosen["id"], chosen["status"] != "ACTIVE") or True):
+            self.load()
+
+
 class BranchDialog(_Dialog):
     """The name, address and phone printed at the top of receipts, invoices and notes, and a line at the bottom."""
 

@@ -70,7 +70,7 @@ def read_tail(path):
 
 
 def purge():
-    tables = ["audit_log", "change_log", "delivery_confirmations", "day_closings", "print_jobs", "handovers", "manifest_items", "manifests", "cash_exchanges", "reference_items", "shipment_events", "payments", "shipment_charges", "shipment_packages", "shipments", "customers", "review_items", "users", "enrolment_codes", "number_blocks", "exchange_rates"]
+    tables = ["viewers", "audit_log", "change_log", "delivery_confirmations", "day_closings", "print_jobs", "handovers", "manifest_items", "manifests", "cash_exchanges", "reference_items", "shipment_events", "payments", "shipment_charges", "shipment_packages", "shipments", "customers", "review_items", "users", "enrolment_codes", "number_blocks", "exchange_rates"]
     sql = [f"DELETE FROM licenses WHERE device_id IN (SELECT device_id FROM devices WHERE tenant_id = '{TENANT}');",
            f"DELETE FROM mutations WHERE device_id IN (SELECT device_id FROM devices WHERE tenant_id = '{TENANT}');"]
     sql += [f"DELETE FROM {t} WHERE tenant_id = '{TENANT}';" for t in tables]
@@ -198,6 +198,26 @@ def _smoke(Pc, admin):
                    "the update check answers": remote.check_for_updates(a.api, "0.1.0")["state"] in ("current", "available"),
                    "the outstanding report equals the balances per currency": totals == {c: v["owed_minor"] for c, v in raw.items()},
                    "both PCs hold identical data after the management changes": a.digest() == b.digest()})
+    # --- the phone viewer: made from the app, read only, and the owner's backup pages ---
+    def web(path, method="GET", body=None, token=None):
+        request = urllib.request.Request(BASE + path, method=method, data=json.dumps(body).encode() if body is not None else None,
+                                         headers={"Content-Type": "application/json", "User-Agent": "LabuuhCargo/measure", **({"Authorization": "Bearer " + token} if token else {})})
+        try:
+            with urllib.request.urlopen(request, timeout=60) as reply:
+                return reply.status, json.loads(reply.read() or b"{}") if "json" in reply.headers.get("content-type", "") else reply.read().decode()
+        except urllib.error.HTTPError as error:
+            return error.code, {}
+    made = remote.create_viewer(a.api, ids["manager"], "Smoke Phone", "482913")
+    signed_in = web("/api/v1/view/login", "POST", {"viewer_id": made["id"], "pin": "482913"})
+    phone = signed_in[1].get("token")
+    overview = web("/api/v1/view/overview", token=phone)[1]
+    raw_owed = {c: v["owed_minor"] for c, v in shipments.outstanding(a.db)["by_currency"].items()}
+    page_status, page = web("/view")
+    checks.update({"a phone viewer was made from the app and can sign in": signed_in[0] == 200 and bool(phone),
+                   "the phone overview shows the same owed totals as the app": {o["currency"]: o["owed_minor"] for o in overview.get("owed_by_currency", [])} == raw_owed,
+                   "the phone cannot write": web("/api/v1/view/shipments", "POST", {"x": 1}, phone)[0] == 405 and web("/api/v1/push", "POST", {"mutations": []}, phone)[0] == 401,
+                   "the phone page is served": page_status == 200 and "Read-only view" in page,
+                   "the owner's backup lists the tables": "releases" in admin("GET", "backup")["tables"]})
     for name, ok in checks.items():
         print(("PASS  " if ok else "FAIL  ") + name)
     if not all(checks.values()):

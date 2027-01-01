@@ -1,4 +1,5 @@
 """The licence on this PC: fetch it, check its signature, and decide what the app may do. The decision works with no internet."""
+import json
 import logging
 import time
 from datetime import date
@@ -30,6 +31,13 @@ class LicenceService:
             self.db.set_setting("licence_last_seen", state.last_seen)
         return state
 
+    def features(self) -> dict:
+        """The company's feature switches from the last licence (everything is on when nothing was said)."""
+        try:
+            return json.loads(self.db.get_setting("features", "{}") or "{}")
+        except ValueError:
+            return {}
+
     def refresh(self) -> bool:
         """Ask the server for the licence. True if a valid newer one was saved. Offline is not an error: the saved licence keeps working."""
         self.last_problem = ""
@@ -56,6 +64,7 @@ class LicenceService:
             return False
         if data["issued_at"] < float(self.db.get_setting("licence_issued_at", "0")):
             return False                                    # an older licence must never replace a newer one
+        self.db.set_setting("features", json.dumps(data.get("features") or {}))      # the company's switches travel inside the signed licence
         self.db.set_setting("licence_token", token)
         self.db.set_setting("licence_issued_at", data["issued_at"])
         self.db.set_setting("licence_last_seen", max(self.clock(), float(self.db.get_setting("licence_last_seen", "0"))))

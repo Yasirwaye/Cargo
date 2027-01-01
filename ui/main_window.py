@@ -95,7 +95,10 @@ class MainWindow(QMainWindow):
         self.tabs.clear()
         self.management = None
         self.pages = {}
+        features = self.ctx.licence.features() if self.ctx.licence else {}
         for tab_id in (RULES["tabs"].get(user["role"], []) if user else []):
+            if tab_id in features and features[tab_id] is False:           # the owner of the platform switched this part off for this company
+                continue
             if tab_id == "management":
                 self.management = ManagementTab(self.ctx, self)
                 self.tabs.addTab(self.management, "Management")

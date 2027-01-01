@@ -1,0 +1,20 @@
+# Phase 6: phone viewer and dashboard completion - progress
+
+| Item | What exists |
+|---|---|
+| 6.1 Viewer accounts | Made by you on the dashboard, **or by the company's owner or a manager from the app** (Management > *Phone viewers...*: name, a 6-digit PIN that is not an easy one, a login name is generated). A viewer signs in with login name and PIN; five wrong PINs lock it for 15 minutes; switching it off cuts a live session at the next request. The token lives 15 minutes and is renewed only while the page is being used. PINs are stored only as salted hashes (keyed with a secret that lives only on the server). |
+| 6.2 Phone page (`/view`) | One self-contained page for a phone: **Today** (money received per currency and method, change given, swaps, shipments registered, owed per currency, shipments by status), **Find** (reference, customer, phone, tracking), **Status** (list by status), **Owed** (per currency), **Computers** (last sync, locked), and a shipment page with packages, money, timeline with the person's name, manifest, handover (who took it, how many parcels) and delivery (who received it). Shows "Updated HH:MM" and a banner when the company is locked. KES and USD are never added. |
+| 6.3 Server rule | Every viewer route answers only GET (anything else: 405); a viewer token is refused by every other route (pushing, licence, enrolment, viewer management, the owner API); tests try 28 routes x 4 write methods and count rows before and after. Expired, forged, wrong-scope and switched-off tokens are refused. |
+| 6.4 Dashboard | Added: **company controls** (paid-until date, extend all / lock all / unlock all, lock level, grace days), **feature switches** per company (phone viewer, reports; the switch travels inside the signed licence so the PC hides the Reports tab), **PIN reset log**, **company data export** and **whole-database backup** buttons (pages of 200 rows; the same as `tools/d1_backup.py`), **program releases**. Already there: companies, branches, plan limits, computers and licences, users, enrolment codes, viewers. |
+| 6.5 Release tooling | `tools/release.py`: signs a release description (version, minimum version, https address, SHA-256, notes) with your licence key on your Mac; the server keeps it only if the signature is valid; every PC checks the signature again with the key it already trusts, downloads the installer from the SIGNED address and deletes it unless the SHA-256 matches. `minimum` makes older programs refuse to send (HTTP 426, header says "Update needed", data stays safe). |
+| Lock reflected everywhere | Locking a company (level A) gives the phone a banner and the app read-only; level B blanks the phone and the app becomes export-only; unlocking reverses both. A company that is simply overdue behaves the same. |
+
+Tests: `tests/test_phase6.py` (13), `tests/test_phase6_screens.py` (3), `tests/js/viewer_page_smoke.js` (every tab of the phone page run in a fake browser), plus the deployed-server smoke test.
+
+## Decisions and limits
+
+- **The installer file is not hosted by the system.** A signed release points to an https address (for example a GitHub release of your public repository) and carries the file's SHA-256. This keeps the free tier free and means a hijacked download address cannot deliver a different file.
+- **Backup is logical, not the Cloudflare "D1 export".** A Worker cannot call Cloudflare's own export. The backup pages plus `tools/d1_backup.py` give a complete, restorable JSON copy; the restore drill is part of Phase 7.
+- The phone has no sign-up or PIN-change page: a viewer's PIN is set when it is made; to change it, make a new viewer and switch the old one off.
+- I could not look at the phone page in a real browser from here. Its script was syntax-checked and run against canned answers in a fake browser; please open it on your phone and tell me what looks wrong.
+- The "minimum version" check trusts the program's own version string in its request header (enough to stop honest old programs, not a security boundary).

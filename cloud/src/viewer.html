@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>Labuuh Cargo viewer</title>
+<style>
+*{box-sizing:border-box}body{font:16px system-ui,Arial,sans-serif;background:#0B132B;color:#fff;margin:0}
+header{position:sticky;top:0;background:#0B132B;border-bottom:1px solid #26345A;padding:10px 14px;display:flex;justify-content:space-between;align-items:center;z-index:2}
+header b{font-size:17px}.small{color:#94A3B8;font-size:12px}
+main{padding:12px 14px 80px;max-width:640px;margin:auto}
+nav{position:fixed;bottom:0;left:0;right:0;background:#0F1A3A;border-top:1px solid #26345A;display:flex}
+nav button{flex:1;background:none;border:0;color:#94A3B8;padding:12px 2px;font-size:13px}nav button.on{color:#00E5FF;font-weight:bold}
+.card{background:#141E38;border:1px solid #26345A;border-radius:10px;padding:12px;margin:10px 0}
+.card h3{margin:0 0 6px;font-size:14px;color:#00E5FF;font-weight:600}
+.row{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-bottom:1px solid #1d2a4d}.row:last-child{border:0}
+.row span:last-child{text-align:right}.big{font-size:22px;font-weight:bold}
+input,button.go{width:100%;padding:13px;border-radius:8px;border:1px solid #26345A;background:#0D1630;color:#fff;font-size:16px;margin:5px 0}
+button.go{background:#00E5FF;color:#0B132B;font-weight:bold;border:0}button.link{background:none;border:0;color:#00E5FF;padding:4px}
+.banner{background:#7A1F1F;padding:9px 14px;font-size:14px}.bad{color:#F87171;font-weight:bold}.good{color:#10B981}
+.item{display:block;width:100%;text-align:left;background:#141E38;border:1px solid #26345A;border-radius:10px;color:#fff;padding:11px;margin:7px 0;font-size:15px}
+.chip{display:inline-block;border:1px solid #26345A;border-radius:12px;padding:2px 9px;font-size:12px;color:#94A3B8;margin-left:6px}
+</style></head><body>
+<div id="banner" class="banner" hidden></div>
+<header><b>Labuuh Cargo</b><span><span id="updated" class="small"></span> <button class="link" id="refresh" hidden>&#8635;</button> <button class="link" id="out" hidden>Sign out</button></span></header>
+<main id="main"></main>
+<nav id="nav" hidden></nav>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const STATUS={CREATED:"Registered",RECEIVED:"Received",PACKED:"Packed",MANIFESTED:"On manifest",HANDED_TO_CARRIER:"With carrier",IN_TRANSIT:"In transit",ON_HOLD:"On hold",EXCEPTION:"Problem",DELIVERED:"Delivered",CANCELLED:"Cancelled",RETURNED:"Returned",CLOSED_LOST:"Lost"};
+const STEP={CREATED:"Registered",RECEIVED:"Received",PACKED:"Packed",MANIFESTED:"Put on manifest",HANDED_TO_CARRIER:"Handed to the carrier",IN_TRANSIT:"In transit",ON_HOLD:"Put on hold",EXCEPTION:"Problem reported",DELIVERED:"Delivered",CANCELLED:"Cancelled",RETURNED:"Returned",CLOSED_LOST:"Lost"};
+let token=sessionStorage.getItem("lbv_token")||"",name=sessionStorage.getItem("lbv_name")||"",tab="today",idle=Date.now();
+function h(tag,props,...kids){const e=document.createElement(tag);for(const[k,v]of Object.entries(props||{})){if(k==="class")e.className=v;else if(k.startsWith("on"))e[k]=v;else e.setAttribute(k,v)}
+ for(const k of kids.flat())if(k!=null)e.append(k instanceof Node?k:document.createTextNode(String(k)));return e}
+const money=(m,c)=>`${c} ${(m/100).toLocaleString("en",{minimumFractionDigits:2,maximumFractionDigits:2})}`;
+const when=iso=>{if(!iso)return"";const d=new Date(Date.parse(iso)+3*3600000);return d.toISOString().slice(8,10)+" "+["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][d.getUTCMonth()]+" "+d.toISOString().slice(11,16)};
+async function call(path,opts){const r=await fetch("/api/v1/view/"+path,{...opts,headers:{"Content-Type":"application/json",...(token?{Authorization:"Bearer "+token}:{})}});
+ const j=await r.json().catch(()=>({}));
+ if(r.status===401&&path!=="login"){signOut("Please sign in again.");throw new Error("signed out")}
+ if(r.status===403){$("main").replaceChildren(h("div",{class:"card"},h("h3",{},j.locked?"Locked":"Not available"),j.message||"Not available."));throw new Error("blocked")}
+ if(!r.ok)throw new Error(j.message||("Error "+r.status));
+ if(j.licence){const b=$("banner");b.hidden=!j.licence.locked;b.textContent=j.licence.message||""}
+ if(j.as_of){$("updated").textContent="Updated "+when(j.as_of).slice(7)}
+ return j}
+function signOut(message){token="";sessionStorage.removeItem("lbv_token");render(message)}
+function shell(on){for(const id of["out","refresh"])$(id).hidden=!on;$("nav").hidden=!on;$("banner").hidden=true}
+function login(message){shell(false);$("updated").textContent="";const id=h("input",{placeholder:"Viewer name",autocomplete:"username",autocapitalize:"none"}),pin=h("input",{placeholder:"PIN",type:"password",inputmode:"numeric",autocomplete:"current-password"}),say=h("div",{class:"bad"},message||"");
+ const go=h("button",{class:"go",onclick:async()=>{say.textContent="";try{const j=await call("login",{method:"POST",body:JSON.stringify({viewer_id:id.value.trim(),pin:pin.value})});token=j.token;name=j.name||"";
+  sessionStorage.setItem("lbv_token",token);sessionStorage.setItem("lbv_name",name);render()}catch(e){say.textContent=e.message}}},"Sign in");
+ $("main").replaceChildren(h("div",{class:"card"},h("h3",{},"Read-only view of your branch"),"Sign in with the viewer name and PIN you were given. You can look at shipments and totals here; nothing can be changed from this page."),id,pin,go,say)}
+function nav(){const tabs=[["today","Today"],["find","Find"],["status","Status"],["owed","Owed"],["health","Computers"]];
+ $("nav").replaceChildren(...tabs.map(([k,t])=>h("button",{class:k===tab?"on":"",onclick:()=>{tab=k;render()}},t)))}
+const line=(a,b)=>h("div",{class:"row"},h("span",{},a),h("span",{},b));
+function shipmentButton(s){return h("button",{class:"item",onclick:()=>detail(s.id)},h("b",{},s.ref),h("span",{class:"chip"},STATUS[s.derived_status||s.status]||s.derived_status||s.status),h("br"),
+ h("span",{class:"small"},[s.customer,s.carrier,s.tracking_no].filter(Boolean).join(" · ")))}
+async function today(){const j=await call("overview"),main=$("main");
+ const pay=new Map();for(const p of j.payments_by_currency){(pay.get(p.currency)||pay.set(p.currency,[]).get(p.currency)).push(p)}
+ const cards=[h("div",{class:"card"},h("h3",{},"Today "+j.date),line("Shipments registered",j.shipments_created))];
+ for(const[cur,list]of[...pay].sort()){const total=list.reduce((n,p)=>n+p.total_minor,0);cards.push(h("div",{class:"card"},h("h3",{},`Money received in ${cur}`),h("div",{class:"big"},money(total,cur)),...list.map(p=>line(p.method,money(p.total_minor,cur)))))}
+ if(!pay.size)cards.push(h("div",{class:"card"},h("h3",{},"Money received"),"Nothing yet today."));
+ for(const x of j.cash_exchanges)cards.push(h("div",{class:"card"},h("h3",{},x.kind==="change_given"?"Change given back":"Currency swap"),line("Received",money(x.from_minor,x.from_currency)),line("Paid out",money(x.to_minor,x.to_currency))));
+ cards.push(h("div",{class:"card"},h("h3",{},"Still owed (each currency on its own)"),...(j.owed_by_currency.length?j.owed_by_currency.map(o=>line(`${o.currency} on ${o.shipments} shipment(s)`,money(o.owed_minor,o.currency))):["Nothing is owed."])));
+ cards.push(h("div",{class:"card"},h("h3",{},"Shipments by status"),...j.status_counts.map(s=>h("div",{class:"row"},h("button",{class:"link",onclick:()=>{tab="status";status=s.status;render()}},STATUS[s.status]||s.status),h("span",{},s.n)))));
+ main.replaceChildren(...cards)}
+async function find(){const box=h("input",{placeholder:"Reference, customer, phone or tracking number",type:"search"}),list=h("div"),go=async()=>{const j=await call("shipments?q="+encodeURIComponent(box.value));list.replaceChildren(...(j.shipments.length?j.shipments.map(shipmentButton):[h("div",{class:"small"},"Nothing found.")]))};
+ let timer;box.oninput=()=>{clearTimeout(timer);timer=setTimeout(go,350)};$("main").replaceChildren(box,list);await go()}
+let status="";
+async function byStatus(){const j=await call("overview"),list=h("div");
+ const pick=async s=>{status=s;const r=await call("shipments?status="+s);list.replaceChildren(...r.shipments.map(shipmentButton),...(r.shipments.length?[]:[h("div",{class:"small"},"None.")]))};
+ $("main").replaceChildren(h("div",{},...j.status_counts.map(s=>h("button",{class:"link",onclick:()=>pick(s.status)},`${STATUS[s.status]||s.status} (${s.n})`))),list);if(status)await pick(status)}
+async function owed(){const j=await call("balances"),out=[];let cur="";
+ for(const b of j.balances){if(b.currency!==cur){cur=b.currency;out.push(h("h3",{},"Owed in "+cur))}out.push(h("button",{class:"item",onclick:()=>detail(b.id)},h("b",{},b.ref),h("span",{class:"chip"},money(b.owed_minor,b.currency)),h("br"),h("span",{class:"small"},[b.customer,STATUS[b.status]].filter(Boolean).join(" · "))))}
+ $("main").replaceChildren(...(out.length?out:[h("div",{class:"card"},"Nothing is owed.")]))}
+async function health(){const j=await call("health");$("main").replaceChildren(h("div",{class:"card"},h("h3",{},"Computers at this branch"),...j.devices.map(d=>h("div",{class:"row"},h("span",{},d.label||d.device_id),h("span",{class:d.locked?"bad":"good"},d.locked?"LOCKED":"last synced "+(when(d.last_sync_at)||"never"))))));}
+async function detail(id){const j=await call("shipment?id="+encodeURIComponent(id)),s=j.shipment,t=j.totals;let r={};try{r=JSON.parse(s.recipient||"{}")}catch(e){}
+ const c=[h("button",{class:"link",onclick:()=>render()},"< Back"),h("div",{class:"card"},h("h3",{},s.ref),h("div",{class:"big"},STATUS[s.status]||s.status),s.locked?h("div",{class:"small"},"Details locked after handover"):null,
+  line("Customer",[s.customer,s.phone].filter(Boolean).join(" ")),line("To",[r.name,r.city,r.country].filter(Boolean).join(", ")),line("Carrier",(s.carrier||"not booked")+" "+(s.tracking_no||"")))];
+ c.push(h("div",{class:"card"},h("h3",{},"Money ("+t.currency+")"),...j.charges.map(x=>line(x.kind+" "+(x.description||""),money(x.amount_minor,x.currency))),line("Billed",money(t.billed_minor,t.currency)),line("Paid",money(t.paid_minor,t.currency)),h("div",{class:"row"},h("b",{},"Balance"),h("b",{},money(t.balance_minor,t.currency))),
+  ...j.payments.map(p=>line(`${when(p.created_at)} ${p.entry_type==="reversal"?"REVERSED ":""}${p.method}`,money(p.amount_minor,p.currency)))));
+ c.push(h("div",{class:"card"},h("h3",{},"Packages"),...j.packages.map(p=>line(p.package_ref.slice(-3)+" "+(p.description||""),(p.weight_g/1000)+" kg"))));
+ c.push(h("div",{class:"card"},h("h3",{},"Where it has been"),...j.events.map(e=>h("div",{class:"row"},h("span",{},when(e.occurred_at)+"  "+(STEP[e.type]||e.type)+(e.validation_state==="flagged"?" (flagged)":"")),h("span",{class:"small"},[e.who,e.note].filter(Boolean).join(" · ")))),
+  ...j.manifests.map(m=>line("Manifest "+m.manifest_no+" ("+m.carrier+")",m.status==="dispatched"?`handed to ${m.handed_to_name||"?"}, ${m.packages_counted||"?"} parcel(s)`:m.status)),
+  ...(j.delivery?[line("Delivered to",j.delivery.receiver_name+" on "+j.delivery.delivered_on)]:[])));
+ $("main").replaceChildren(...c.filter(Boolean));window.scrollTo(0,0)}
+async function render(message){if(!token)return login(message);shell(true);nav();$("main").replaceChildren(h("div",{class:"small"},"Loading..."));
+ try{await({today,find,status:byStatus,owed,health}[tab]())}catch(e){if(!["signed out","blocked"].includes(e.message))$("main").replaceChildren(h("div",{class:"card bad"},e.message))}}
+$("out").onclick=()=>signOut();$("refresh").onclick=()=>render();
+setInterval(async()=>{if(token&&Date.now()-idle<20*60000){try{const j=await call("refresh");token=j.token;sessionStorage.setItem("lbv_token",token)}catch(e){}}},10*60000);
+for(const ev of["click","keydown","touchstart"])addEventListener(ev,()=>idle=Date.now(),{passive:true});
+render();
+</script></body></html>

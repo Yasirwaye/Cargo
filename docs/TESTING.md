@@ -11,10 +11,12 @@ source .venv/bin/activate
 
 | What | Command | Takes | Should end with |
 |---|---|---|---|
-| Everything in the app (sync, money, shipments, manifests, screens, licence, owner dashboard) | `QT_QPA_PLATFORM=offscreen python -m unittest discover -s tests -t . -v` | ~2 min | `OK` (about 195 tests) |
+| Everything in the app (sync, money, shipments, manifests, screens, licence, owner dashboard) | `QT_QPA_PLATFORM=offscreen python -m unittest discover -s tests -t . -v` | ~2 min | `OK` (about 215 tests) |
 | Only lists, cash exchange, manifests, lock | `QT_QPA_PLATFORM=offscreen python -m unittest tests.test_phase2b tests.test_phase2b_screens -v` | ~20 s | `OK` (23 tests) |
 | Only Phase 4 (weigh and pack, holds, delivery, custody, day closing) | `QT_QPA_PLATFORM=offscreen python -m unittest tests.test_phase4 tests.test_phase4_screens -v` | ~25 s | `OK` (12 tests) |
 | Only Phase 5 (reports checked against raw records, CSV files, staff, company details, activity log, restore, export) | `QT_QPA_PLATFORM=offscreen python -m unittest tests.test_reports tests.test_phase5 tests.test_phase5_screens -v` | ~30 s | `OK` (20 tests) |
+| Only Phase 6 (phone viewer, viewer accounts, licence and feature switches, releases, minimum version, backup pages) | `QT_QPA_PLATFORM=offscreen python -m unittest tests.test_phase6 tests.test_phase6_screens -v` | ~50 s | `OK` (15 tests) |
+| The phone page's own script against a fake browser | `node tests/js/viewer_page_smoke.js cloud/src/viewer.html` | 1 s | `viewer page smoke ok` |
 | Only printing: barcodes scanned back from the rendered pages, PDFs, reprints, history, screens | `QT_QPA_PLATFORM=offscreen python -m unittest tests.test_printing tests.test_printing_sync tests.test_printing_screens -v` | ~30 s | `OK` (24 tests) |
 | The Phase 0 prototype | `python -m unittest discover -s phase0 -t . -p "test_*.py"` | ~1 min | `OK` (53 tests) |
 | The local database and the cloud database have the same shape | `python tools/build_cloud_schema.py --check` | 1 s | no output, exit 0 |
@@ -57,6 +59,14 @@ This starts a local server, makes a demo company ("Demo Cargo Ltd", Nairobi) wit
 12. **People and company** (Management): *Staff and roles...* add someone (you are shown their temporary PIN), change a role, switch a person off (you cannot change yourself, and only an owner can touch an owner). *Company and branch details...* sets the name, address, phone and a footer line, which appear on printed A4 pages (print an invoice to see them) on every computer.
 13. **Computers and activity**: *Computers at this branch...* lists every PC with version and last sync. *Activity log...* shows who did what on which computer (filter by money, shipments, staff, cash counts, printing). *Check for updates* asks the server for the newest version.
 14. **Restore**: *Restore a backup...* lists the backups; choose one, type RESTORE. A safety copy of the current data is made first and the program closes; open it again and it catches up from the other computer. (Use *Back up now* first if you want to try it safely.)
+
+### Phase 6: your phone and the platform
+
+15. **Phone viewer**: in the demo app as *Demo Manager*: Management > *Phone viewers...* > add "Test Boss" with PIN 482913. The demo server only exists on this Mac, so open `http://127.0.0.1:8788/view` in the Mac's browser (narrow the window to phone width) and sign in with the login name shown. Tabs: *Today* (money received and change per currency, owed per currency, shipments by status), *Find*, *Status*, *Owed*, *Computers*; tap a shipment for its timeline, manifest, handover and delivery. The page signs out by itself and can only read.
+   On your real phone, use the deployed test server: `https://labuuh-cargo-test.yasirwaye.workers.dev/view` with a viewer made on the owner dashboard (`/admin`, section *Phone viewers*).
+16. **Owner dashboard** (`/admin`, your owner token): *Company controls* shows each company's paid-until date and has *Extend all*, *Lock all*, *Unlock all*, lock level, grace days and the feature switches (phone viewer, reports). Lock a company and watch the phone page show a banner (level A) or refuse (level B), and the app go read-only within a minute. *PIN reset log*, *Download company data*, *Back up the WHOLE database*, *Program releases*.
+17. **Releases** (on your Mac): `python tools/release.py sign Setup.exe --version 0.2.0 --url https://github.com/.../Setup.exe --notes "What changed"` writes a signed `.release` file; `python tools/release.py publish Setup.exe.release --server https://labuuh-cargo-test.yasirwaye.workers.dev` publishes it; the app's *Check for updates* then offers to download it and checks its SHA-256 before you can run it. `python tools/release.py minimum 0.2.0 --server ...` makes older programs stop sending changes (their data is safe; the header says "Update needed").
+18. **Backup of the server database**: `python tools/d1_backup.py https://labuuh-cargo-test.yasirwaye.workers.dev` saves every table of every company to one JSON file.
 
 ## 2b. Look at the printed pages without a printer
 

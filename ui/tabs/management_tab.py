@@ -8,7 +8,7 @@ from database.queries import payments, rates
 from database.queries.permissions import NotAllowed
 from sync import problems
 from ui.dialogs.list_dialogs import ListsDialog, SwapDialog
-from ui.dialogs.management_dialogs import ActivityDialog, BranchDialog, ComputersDialog, RestoreDialog, StaffDialog
+from ui.dialogs.management_dialogs import ActivityDialog, BranchDialog, ComputersDialog, RestoreDialog, StaffDialog, ViewersDialog
 from ui.dialogs.print_dialogs import HistoryDialog, PrintSettingsDialog
 from ui.styles.theme_engine import show_error, show_info
 from ui.tabs.common import money, when
@@ -85,7 +85,7 @@ class ManagementTab(QWidget):
 
         self.people_frame, inner = panel("People and company")
         inner.addWidget(label("Add staff, change roles, switch people off; company name, address and phone for printed pages; who did what.", "caption"))
-        inner.addLayout(row(button("Staff and roles...", self.staff_dialog, "secondary"), button("Company and branch details...", self.branch_dialog, "secondary"), button("Activity log...", self.activity, "secondary"), 1))
+        inner.addLayout(row(button("Staff and roles...", self.staff_dialog, "secondary"), button("Company and branch details...", self.branch_dialog, "secondary"), button("Activity log...", self.activity, "secondary"), button("Phone viewers...", self.viewers_dialog, "secondary"), 1))
         layout.addWidget(self.people_frame)
 
         self.staff_frame, inner = panel("Staff")
@@ -133,6 +133,9 @@ class ManagementTab(QWidget):
         BranchDialog(self.ctx, self.window.user, self).exec()
         self.window.data_changed()
 
+    def viewers_dialog(self) -> None:
+        ViewersDialog(self.ctx, self.window.user, self).exec()
+
     def activity(self) -> None:
         ActivityDialog(self.ctx, self).exec()
 
@@ -143,11 +146,32 @@ class ManagementTab(QWidget):
         from sync import remote
         from sync.http import Locked, Offline, Refused
         try:
-            answer = remote.check_for_updates(self.ctx.api)
+            answer = remote.check_for_updates(self.ctx.api, public_key_hex=self.ctx.licence.public_key)
         except (Offline, Locked, Refused) as error:
             show_error(self, "Check for updates", f"This needs the internet: {error}")
             return
-        show_info(self, "Check for updates", answer["message"])
+        if answer["state"] == "current" or not answer["release"]:
+            show_info(self, "Check for updates", answer["message"] + ("\n\n" + answer["release"]["notes"] if answer["release"] and answer["release"].get("notes") else ""))
+            return
+        from PySide6.QtWidgets import QMessageBox
+        notes = answer["release"].get("notes") or ""
+        ask = QMessageBox.question(self, "Update available", f"{answer['message']}\n\n{notes}\n\nDownload it now? It is checked before you can run it.")
+        if ask != QMessageBox.StandardButton.Yes:
+            return
+        self.download_update(answer["release"])
+
+    def download_update(self, release: dict) -> None:
+        from sync import updater
+        try:
+            path = updater.download(release, self.ctx.data_dir / "updates")
+        except (ValueError, OSError) as error:
+            show_error(self, "Download", str(error))
+            return
+        show_info(self, "Downloaded", f"The installer was downloaded and checked:\n{path}\n\nClose this program, run that file, and open the program again. Your data is kept.")
+        import os
+        import sys
+        if sys.platform == "win32":
+            os.startfile(path.parent)  # noqa: S606  (opens the folder, so the person starts the installer themselves)
 
     def restore(self) -> None:
         dialog = RestoreDialog(self.ctx, self)

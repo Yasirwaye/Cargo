@@ -27,6 +27,14 @@ input,select{background:#0D1630;border:1px solid #26345A;color:#fff;border-radiu
 <div class="box"><select id="c-tenant"></select> <select id="c-branch"></select> <input id="c-label" placeholder="label (Counter 1)"> <input id="c-days" size="4" value="30" title="licence days from today"> days <button id="c-add">Make a one-time code</button> <b id="c-code"></b></div>
 <h2>Phone viewers (read only)</h2><div id="viewers"></div>
 <div class="box">New viewer: <select id="v-tenant"></select> <select id="v-branch"></select> <input id="v-id" placeholder="login name"> <input id="v-name" placeholder="name"> <input id="v-pin" placeholder="PIN" size="6"> <button id="v-add">Create</button></div>
+<h2>Company controls (trial end, lock, features)</h2><div id="controls"></div>
+<h2>PIN reset log</h2><div id="pinlog"></div>
+<h2>Data export and backup</h2><div id="exports" class="box"></div>
+<h2>Program releases and minimum version</h2><div id="releases"></div>
+<div class="box">Publish a signed release: <input id="r-token" size="50" placeholder="paste the line from the .release file"> <button id="r-add">Publish</button>
+ &nbsp; Minimum version: <input id="r-min" size="8" placeholder="0.2.0"> <button id="r-min-set" class="danger">Set</button>
+ <div class="note">Make the signed line with <code>python tools/release.py sign</code> on your own computer. Computers older than the minimum version stop sending changes until they are updated (their data stays safe).</div></div>
+<div id="msg2"></div>
 </div>
 <script>
 const $=id=>document.getElementById(id);let token=sessionStorage.getItem("lbc_owner_token")||"",data=null;
@@ -67,4 +75,36 @@ $("c-add").onclick=()=>btn("","",async()=>{const d=new Date(Date.now()+86400000*
  const r=await api("POST","enrolment-codes",{tenant_id:$("c-tenant").value,branch_id:$("c-branch").value,label:$("c-label").value,licence_expires_at:d});$("c-code").textContent="Code (shown once): "+r.code}).onclick();
 $("v-add").onclick=()=>btn("","",()=>api("POST","viewers",{tenant_id:$("v-tenant").value,branch_id:$("v-branch").value,id:$("v-id").value,name:$("v-name").value,pin:$("v-pin").value})).onclick();
 if(token)load().catch(e=>{say(e.message)});
+</script>
+<script>
+/* second half of the dashboard: company-wide controls, the PIN reset log, exports and backups, program releases */
+const _load=load;
+load=async function(){await _load();await extra()};
+function saveFile(name,text){const a=el("a");a.href=URL.createObjectURL(new Blob([text],{type:"application/json"}));a.download=name;document.body.append(a);a.click();a.remove()}
+async function extra(){
+ const names=Object.fromEntries(data.tenants.map(t=>[t.id,t.name]));
+ $("controls").replaceChildren(table(["Company","Status","Paid until (latest computer)","Computers","Features","Whole-company actions"],data.tenants.map(t=>{
+  const devs=data.devices.filter(d=>d.tenant_id===t.id&&d.status!=="REVOKED"),until=devs.map(d=>d.expires_at).filter(Boolean).sort().pop()||"no computers yet";
+  const f=JSON.parse(t.features||"{}"),box=k=>{const c=el("input");c.type="checkbox";c.checked=f[k]!==false;c.dataset.k=k;return c},feat=el("span");
+  const cv=box("viewer"),cr=box("reports");feat.append(cv,el("span"," phone viewer  "),cr,el("span"," reports  "),btn("Save","quiet",()=>api("POST","tenants/features",{tenant_id:t.id,features:{viewer:cv.checked,reports:cr.checked}})));
+  const acts=el("span"),days=el("input"),grace=el("input"),level=el("select");days.size=3;days.value=30;grace.size=2;grace.value=devs[0]?devs[0].grace_days:0;
+  for(const [v,n] of [["","level: keep"],["A","A read only"],["B","B export only"]]){const o=el("option",n);o.value=v;level.append(o)}
+  acts.append(btn("Extend all","",()=>api("POST","license/company",{tenant_id:t.id,extend_days:+days.value})),days,
+   btn("Lock all","lock",()=>confirm("Lock every computer of "+t.name+"?")&&api("POST","license/company",{tenant_id:t.id,status:"LOCKED",lock_level:level.value||undefined})),
+   btn("Unlock all","",()=>api("POST","license/company",{tenant_id:t.id,status:"ACTIVE"})),level,el("span"," grace days "),grace,
+   btn("Apply grace/level","quiet",()=>api("POST","license/company",{tenant_id:t.id,grace_days:+grace.value,lock_level:level.value||undefined})));
+  return[t.name,el("b",t.status,t.status==="active"?"WORKING":"LOCKED"),until,String(devs.length),feat,acts]})));
+ const logs=[];for(const t of data.tenants){const r=await api("GET","audit?tenant_id="+encodeURIComponent(t.id)+"&action=pin.");for(const a of r.audit.slice(0,20))logs.push([a.at.replace("T"," ").slice(0,16),names[t.id]||t.id,a.action,a.detail])}
+ $("pinlog").replaceChildren(table(["When (UTC)","Company","What","Detail"],logs.length?logs:[["","","Nothing yet",""]]));
+ const ex=el("div");for(const t of data.tenants)ex.append(btn("Download "+t.name+" data","quiet",async()=>saveFile(t.id+"-export.json",JSON.stringify(await api("GET","export?tenant_id="+encodeURIComponent(t.id))))));
+ ex.append(btn("Back up the WHOLE database","",async()=>{const out={taken_at:new Date().toISOString(),tables:{}};const {tables}=await api("GET","backup");
+  for(const tb of tables){let rows=[],after=0;for(;;){say2("Backing up "+tb+" ... "+rows.length);const p=await api("GET","backup?table="+tb+"&after="+after);rows=rows.concat(p.rows);if(p.next===null)break;after=p.next}out.tables[tb]=rows}
+  say2("");saveFile("labuuh-cargo-backup-"+out.taken_at.slice(0,10)+".json",JSON.stringify(out))}));
+ ex.append(el("div","Keep these files private: they hold real company data. The backup includes PIN verifiers.","note"));$("exports").replaceChildren(ex);
+ const rel=await api("GET","releases");
+ $("releases").replaceChildren(table(["Version","Minimum version","Published (UTC)"],rel.releases.map(r=>[r.version,r.minimum_version,r.published_at.replace("T"," ").slice(0,16)]).concat([["Current minimum enforced:",rel.minimum_version||"(none)",""]])))}
+const say2=t=>$("msg2").textContent=t||"";
+$("r-add").onclick=()=>btn("","",()=>api("POST","releases",{token:$("r-token").value})).onclick();
+$("r-min-set").onclick=()=>btn("","",()=>confirm("Computers older than "+$("r-min").value+" will stop sending changes. Continue?")&&api("POST","releases/minimum",{version:$("r-min").value})).onclick();
+if(token)load().catch(e=>say(e.message));
 </script></body></html>
