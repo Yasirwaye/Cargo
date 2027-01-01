@@ -32,9 +32,15 @@ class EnrollDialog(QDialog):
         layout.addLayout(row(button("Connect", self.connect_now, "primary")))
 
     def connect_now(self) -> bool:
-        server, code = self.server.text().strip(), self.code.text().strip()
+        import re
+        server, typed = self.server.text().strip(), self.code.text().strip()
+        found = re.search(r"\b([A-Za-z0-9]{4}-[A-Za-z0-9]{4}-[A-Za-z0-9]{4})\b", typed)        # whatever was pasted around the code ("NBO: ABCD-...") is ignored
+        code = found.group(1).upper() if found else typed
         if not server or not code:
             self.message.setText("Type the server address and the code.")
+            return False
+        if not found and "-" not in code:
+            self.message.setText("The code looks like ABCD-EFGH-JKLM (three groups of four). Type or paste just that.")
             return False
         try:
             self.ctx.db.set_setting("device_label", self.name.text().strip())

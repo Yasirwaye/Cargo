@@ -39,7 +39,9 @@ def main(argv=None) -> int:
     if not branch:
         raise SystemExit(f"No branch {args.branch} in company {args.company}. Companies here: {', '.join(t['id'] for t in overview['tenants'])}")
     answer = call(args.server, "POST", "enrolment-codes", {"tenant_id": args.company, "branch_id": branch["id"], "label": args.label, "licence_expires_at": (date.today() + timedelta(days=args.days)).isoformat()})
-    print(f"One-time code for {args.label} at {args.company} / {args.branch}: {answer['code']}\n(shown once; valid until {answer['expires_at']}; the program's server address is {args.server})")
+    print(f"\nOne-time code for {args.label} at {args.company} ({args.branch}), shown ONCE, valid until {answer['expires_at']}:\n")
+    print(f"        {answer['code']}\n")
+    print(f"In the program: Server address  {args.server}\n                Code            {answer['code']}   (only these 14 characters, nothing before them)")
     return 0
 
 

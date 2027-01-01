@@ -199,3 +199,11 @@ class ShellTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EnrolPasteTests(unittest.TestCase):
+    def test_a_code_pasted_with_words_around_it_is_still_read(self):
+        import re
+        pattern = r"\b([A-Za-z0-9]{4}-[A-Za-z0-9]{4}-[A-Za-z0-9]{4})\b"
+        for pasted in ("NBO: 6VMH-EBPF-ZRKR", "  6vmh-ebpf-zrkr ", "One-time code for My Mac at labuuh-test / NBO: 6VMH-EBPF-ZRKR\n"):
+            self.assertEqual(re.search(pattern, pasted).group(1).upper(), "6VMH-EBPF-ZRKR")
