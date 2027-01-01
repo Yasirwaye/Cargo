@@ -1,6 +1,6 @@
 // The read-only phone viewer. Its routes can only read; every other method is refused here and there is no write code behind them.
 import { isLocked } from "./auth.js";
-import { b64u, enc, json, nairobiToday, nowIso, sha256hex } from "./lib.js";
+import { b64u, enc, json, nairobiToday, nowIso, sha256hex, toB64 } from "./lib.js";
 
 export const viewerHash = (env, id, pin) => sha256hex(`${id}:${pin}:${env.VIEWER_SECRET}`);
 
@@ -93,6 +93,10 @@ export async function viewer(env, request, url) {
       AND (s.ref LIKE ?3 OR c.name LIKE ?3 OR c.phone LIKE ?3 OR s.tracking_no LIKE ?3) ORDER BY s.created_at DESC LIMIT 40`).bind(...scope, q, status).all();
     return reply({ shipments: results });
   }
+  if (url.pathname === "/api/v1/view/attachment") {                             // one picture, only when asked for (it is the biggest thing the phone downloads)
+    const row = await env.DB.prepare("SELECT f.data, f.mime FROM attachment_files f JOIN attachments a ON a.id = f.id WHERE f.id = ?1 AND a.tenant_id = ?2 AND a.branch_id = ?3 AND f.mime LIKE 'image/%'").bind(url.searchParams.get("id") || "", ...scope).first();
+    return row ? reply({ mime: row.mime, data_b64: toB64(new Uint8Array(row.data)) }) : json(404, { message: "Not found" });
+  }
   if (url.pathname === "/api/v1/view/balances") {
     const { results } = await env.DB.prepare(`SELECT ref, id, currency, customer, status, bal AS owed_minor, created_at FROM (SELECT s.id, s.ref, s.currency, s.derived_status AS status, s.created_at, c.name AS customer, ${BALANCE} AS bal
       FROM shipments s LEFT JOIN customers c ON c.id = s.customer_id WHERE s.tenant_id = ?1 AND s.branch_id = ?2 AND s.voided_at IS NULL AND s.derived_status != 'CANCELLED') WHERE bal > 0 ORDER BY currency, created_at LIMIT 100`).bind(...scope).all();
@@ -100,7 +104,7 @@ export async function viewer(env, request, url) {
   }
   if (url.pathname === "/api/v1/view/shipment") {
     const id = url.searchParams.get("id") || "";
-    const [shipment, packages, charges, payments, events, items, delivery, totals] = await env.DB.batch([
+    const [shipment, packages, charges, payments, events, items, delivery, totals, invoices, attachments] = await env.DB.batch([
       env.DB.prepare("SELECT s.*, c.name AS customer_name, c.phone AS customer_phone FROM shipments s LEFT JOIN customers c ON c.id = s.customer_id WHERE s.id = ?1 AND s.tenant_id = ?2 AND s.branch_id = ?3").bind(id, ...scope),
       env.DB.prepare("SELECT id, package_ref, weight_g, length_mm, width_mm, height_mm, description FROM shipment_packages WHERE shipment_id = ?1 AND tenant_id = ?2 ORDER BY package_no").bind(id, me.tenant_id),
       env.DB.prepare("SELECT kind, description, amount_minor, currency FROM shipment_charges WHERE shipment_id = ?1 AND tenant_id = ?2 ORDER BY created_at").bind(id, me.tenant_id),
@@ -109,14 +113,16 @@ export async function viewer(env, request, url) {
       env.DB.prepare(`SELECT m.manifest_no, m.carrier, m.status, m.dispatched_at, m.handed_to_name, m.handed_to_ref, m.packages_counted, count(i.id) AS packages FROM manifest_items i JOIN manifests m ON m.id = i.manifest_id
         WHERE i.shipment_id = ?1 AND i.tenant_id = ?2 AND i.removed_at IS NULL GROUP BY m.id`).bind(id, me.tenant_id),
       env.DB.prepare("SELECT receiver_name, delivered_on, note FROM delivery_confirmations WHERE shipment_id = ?1 AND tenant_id = ?2 ORDER BY created_at DESC LIMIT 1").bind(id, me.tenant_id),
-      env.DB.prepare(`SELECT ${BALANCE.replaceAll("s.id", "?1")} AS bal`).bind(id)]);
+      env.DB.prepare(`SELECT ${BALANCE.replaceAll("s.id", "?1")} AS bal`).bind(id),
+      env.DB.prepare("SELECT invoice_no, total_minor, currency, status, issued_at, void_reason FROM invoices WHERE shipment_id = ?1 AND tenant_id = ?2 ORDER BY issued_at").bind(id, me.tenant_id),
+      env.DB.prepare("SELECT id, kind, filename, mime, size_bytes, created_at FROM attachments WHERE shipment_id = ?1 AND tenant_id = ?2 ORDER BY created_at").bind(id, me.tenant_id)]);
     if (!shipment.results.length) return json(404, { message: "Not found" });
     const ship = shipment.results[0];
     const billed = charges.results.reduce((n, c) => n + c.amount_minor, 0);
     const owed = totals.results[0].bal;
     return reply({ shipment: { ref: ship.ref, status: ship.derived_status, currency: ship.currency, customer: ship.customer_name, phone: ship.customer_phone, carrier: ship.carrier, tracking_no: ship.tracking_no,
       recipient: ship.recipient_snapshot, destination: ship.destination_country, locked: Boolean(ship.locked_at) },
-      packages: packages.results, charges: charges.results, payments: payments.results, events: events.results, manifests: items.results, delivery: delivery.results[0] || null,
+      packages: packages.results, charges: charges.results, payments: payments.results, events: events.results, manifests: items.results, invoices: invoices.results, attachments: attachments.results, delivery: delivery.results[0] || null,
       totals: { currency: ship.currency, billed_minor: billed, paid_minor: billed - owed, balance_minor: owed } });
   }
   if (url.pathname === "/api/v1/view/today") {                                  // kept for older pages: the same numbers as the overview

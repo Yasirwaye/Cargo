@@ -16,14 +16,21 @@ Compared against the specification (v1.2), the desktop plan (v1.4) and the phase
 | Spec 9.3 (offline sign-in limit): a computer that never connected could keep signing people in forever | after 7 days without reaching the server, sign-in is refused until it connects (data, export and the licence screen are not affected) |
 | Soak harness assumed exactly 5 computers | now any number; a 20-computer run passes |
 
+## Closed since: delivery photos and attachments, invoice numbering, issuing and voiding
+
+| Item | What exists now |
+|---|---|
+| Invoices | Each invoice has a number from the branch's own series (`INV-NBO-2027-000001`, per computer blocks like shipments, so it works offline and never clashes), shows the charges **as they were when issued**, belongs to one shipment, and only one is in force per shipment. *Invoice...* on the shipment page issues it (asks first) and prints or saves it. A wrong invoice is **voided** with a reason by a manager, owner or accountant: it stays on record, prints with VOIDED and the reason, its number is never reused, and a new one can be issued. Voiding changes no money. The server checks the number is from that computer's block, the total equals the charges, the currency matches, and nobody can void without a reason. New report "Invoices (issued and voided)" with CSV; the daily summary lists them; the phone shows them; the full export includes them. |
+| Photos and files | On any shipment: *Attach a file...* (photo, screenshot or PDF). A photo is shrunk on the computer to at most 350 KB (JPEG), a PDF must be under 350 KB, at most 10 per shipment, and a company is capped at 200 MB (the free database is 500 MB). *Confirm delivery* has *Attach a photo or screenshot of the delivery* (checked before anything is recorded). The other computers fetch the files in the background so they are there offline; the phone shows a photo when you tap *Show photo*. The custody timeline lists "Delivery photo attached". The full export writes the files into `attachments/<shipment reference>/`. The server checks the file really is a JPEG, PNG or PDF, its size and its SHA-256. |
+
 ## Still missing or partial (nothing here loses data)
 
 | # | Item | Spec | Status | My suggestion |
 |---|---|---|---|---|
 | 1 | **Discount approval thresholds**: a counter clerk can add any discount | 9.5 | not built | build before go-live if the company wants control (a percentage a counter may give; above it a manager adds it). About half a day. |
-| 2 | **Delivery photo / attachments** stored and uploaded | 4.5 | not built (needs R2 storage) | leave for the trial; the confirmation records who received it and when |
+| 2 | ~~Delivery photo / attachments~~ | 4.5 | **built** (see below) | |
 | 3 | **Customer merge** and duplicate-customer review items | 9.5 | warning when typing a phone number that exists; no merge | add if duplicates become a nuisance |
-| 4 | **Invoice numbering, issuing and voiding** | 9.5 | an invoice can be printed for any shipment (its number is the shipment reference); no separate invoice series or void | fine unless the company's accountant needs a separate invoice series |
+| 4 | ~~Invoice numbering, issuing and voiding~~ | 9.5 | **built** (see below) | |
 | 5 | **Carrier cost and margin** (never visible to counter staff) | 9.5 | not built | not needed for the pilot |
 | 6 | **Disabled user while offline: "late authorised" flag** | 9.4 | a switched-off person's changes are simply refused by the server | acceptable for one branch; refine later |
 | 7 | **Suspension "held transactions" screen** (class B work held for the owner to apply or discard) | 13.3 | class A is kept, class B is refused and stays on the computer | acceptable: after a lock the program is read-only anyway |

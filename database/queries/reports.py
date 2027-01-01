@@ -4,6 +4,7 @@ Money is NEVER added across currencies: every amount is in one currency column o
 Days are East Africa days (midnight to midnight, UTC+3), the same as day closing.
 """
 import csv
+import json
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
@@ -91,6 +92,8 @@ def daily_summary(db, day: str) -> Report:
                                                "AND created_at >= ? AND created_at < ? GROUP BY from_currency, to_currency", (a, b)):
             rows.append([f"Currency swap: received {f}", f, n, got])
             rows.append([f"Currency swap: paid out {t}", t, n, paid])
+        for cur, status, total, n in conn.execute("SELECT currency, status, SUM(total_minor), count(*) FROM invoices WHERE issued_at >= ? AND issued_at < ? GROUP BY currency, status ORDER BY currency, status", (a, b)):
+            rows.append([f"Invoices {'issued' if status == 'issued' else 'voided'} (by issue date)", cur, n, total])
         for c in conn.execute("SELECT currency, counted_minor, variance_minor, status FROM day_closings WHERE business_date = ? ORDER BY currency, closed_at", (day,)):
             rows.append([f"Day closing ({c['status']}): cash counted, difference {money.format_money(c['variance_minor'], c['currency'])}", c["currency"], None, c["counted_minor"]])
         rows.append(["Open parcels right now (not delivered or cancelled)", "", one("SELECT count(*) FROM shipments WHERE voided_at IS NULL AND derived_status NOT IN ('DELIVERED','CANCELLED','RETURNED','CLOSED_LOST')"), None])
@@ -213,9 +216,27 @@ def staff_activity(db, start: str, end: str) -> Report:
                   rows, params={"start": start, "end": end}, note="Steps recorded include receiving, packing, holds, manifests and deliveries.")
 
 
+# ---- 7. invoices -------------------------------------------------------------------------------------------------------------------------
+def invoices_report(db, start: str, end: str) -> Report:
+    a, b = _window(_check_day(start), _check_day(end))
+    rows = []
+    with db.get_db() as conn:
+        for i in conn.execute("SELECT i.*, s.ref, u.name AS issuer, v.name AS voider FROM invoices i JOIN shipments s ON s.id = i.shipment_id LEFT JOIN users u ON u.id = i.issued_by LEFT JOIN users v ON v.id = i.voided_by "
+                              "WHERE i.issued_at >= ? AND i.issued_at < ? ORDER BY i.currency, i.invoice_no", (a, b)):
+            bill_to = json.loads(i["bill_to"] or "{}").get("name", "")
+            rows.append([i["invoice_no"], i["issued_at"][:10], i["ref"], bill_to, i["currency"], i["total_minor"], "Issued" if i["status"] == "issued" else "VOIDED", i["issuer"] or "", i["void_reason"] if i["status"] == "voided" else ""])
+    for cur in CURRENCIES:
+        part = [r for r in rows if r[4] == cur and r[6] == "Issued"]
+        if part:
+            rows.append([f"TOTAL ISSUED {cur}", "", "", "", cur, sum(r[5] for r in part), f"{len(part)} invoice(s)", "", ""])
+    return Report("invoices", f"Invoices, {start} to {end}", [("Invoice", "text"), ("Date", "text"), ("Shipment", "text"), ("Billed to", "text"), ("Currency", "text"), ("Total", "money"),
+                                                             ("Status", "text"), ("Issued by", "text"), ("Void reason", "text")], rows, currency_col=4, params={"start": start, "end": end},
+                  note="Voided invoices stay in the list and are not counted in the totals. The number series is never reused.")
+
+
 # ---- running and exporting ------------------------------------------------------------------------------------------------------------------
 REPORTS = {"daily_summary": "Daily summary", "shipments_breakdown": "Shipments by status, carrier or destination", "revenue_and_cash": "Revenue and cash by currency",
-           "outstanding": "Outstanding balances", "cash_reconciliation": "Cash reconciliation", "staff_activity": "Staff activity"}
+           "outstanding": "Outstanding balances", "cash_reconciliation": "Cash reconciliation", "staff_activity": "Staff activity", "invoices": "Invoices (issued and voided)"}
 
 
 def allowed(role: str) -> list:
@@ -238,6 +259,8 @@ def run(db, user_id: str, key: str, **params) -> Report:
         return outstanding(db)
     if key == "cash_reconciliation":
         return cash_reconciliation(db, params.get("start") or today, params.get("end") or today)
+    if key == "invoices":
+        return invoices_report(db, params.get("start") or today, params.get("end") or today)
     return staff_activity(db, params.get("start") or today, params.get("end") or today)
 
 

@@ -12,7 +12,7 @@
     "EXCEPTION": ["IN_TRANSIT", "DELIVERED", "RETURNED", "CLOSED_LOST"],
     "DELIVERED": [], "CANCELLED": [], "RETURNED": [], "CLOSED_LOST": []
   },
-  "synced_tables": ["branches", "users", "customers", "shipments", "shipment_packages", "shipment_charges", "payments", "shipment_events", "review_items", "exchange_rates", "reference_items", "cash_exchanges", "manifests", "manifest_items", "handovers", "print_jobs", "delivery_confirmations", "day_closings"],
+  "synced_tables": ["branches", "users", "customers", "shipments", "shipment_packages", "shipment_charges", "payments", "shipment_events", "review_items", "exchange_rates", "reference_items", "cash_exchanges", "manifests", "manifest_items", "handovers", "print_jobs", "delivery_confirmations", "day_closings", "invoices", "attachments"],
   "tenant_wide_tables": ["reference_items", "exchange_rates"],
   "field_classes": {
     "customers": { "A": ["name", "phone", "phone_normalized", "email", "residence", "notes"], "B": [] },
@@ -46,6 +46,9 @@
     "day.approve": ["owner", "manager"],
     "branch.update": ["owner", "manager"],
     "row.restore": ["owner", "manager", "counter", "warehouse", "accountant"],
+    "invoice.issue": ["owner", "manager", "counter", "accountant"],
+    "invoice.void": ["owner", "manager", "accountant"],
+    "attachment.add": ["owner", "manager", "counter", "warehouse"],
     "print.record": ["owner", "manager", "counter", "warehouse", "accountant"],
     "user.set_pin": ["owner", "manager", "counter", "warehouse", "accountant"]
   },
@@ -65,6 +68,9 @@
   "confirm_only": ["DELIVERED"],
   "aging_days_warning": 5,
   "offline_days": 7,
+  "attachment_max_bytes": 400000,
+  "attachments_per_shipment": 10,
+  "attachment_tenant_max_bytes": 200000000,
   "late_sync_hours": 72,
   "currencies": ["KES", "USD"],
   "duplicate_payment_minutes": 15,

@@ -10,7 +10,7 @@ from pathlib import Path
 
 from PySide6.QtWidgets import QApplication
 
-from database.queries import customers, dayclose, manifests, operations, payments, rates, reports, review, shipments
+from database.queries import customers, dayclose, invoices, manifests, operations, payments, rates, reports, review, shipments
 from database.queries.permissions import NotAllowed
 from printing import service
 from sync import remote
@@ -44,8 +44,10 @@ class UatFlow(p2.Base):
         with self.assertRaises(service.NeedReason):
             service.print_document(a.db, user(a, COUNTER), "label", kes, pdf_path=str(out / "l2.pdf"))
         self.assertEqual(service.print_document(a.db, user(a, COUNTER), "label", kes, pdf_path=str(out / "l2.pdf"), reason="torn")["kind"], "reprint")
-        for doc in ("consignment_note", "invoice"):
-            self.assertEqual(service.print_document(a.db, user(a, COUNTER), doc, kes, pdf_path=str(out / f"{doc}.pdf"))["status"], "sent")
+        self.assertEqual(service.print_document(a.db, user(a, COUNTER), "consignment_note", kes, pdf_path=str(out / "note.pdf"))["status"], "sent")
+        invoice = invoices.issue(a.db, COUNTER, kes, year=YEAR)
+        self.assertRegex(invoice["invoice_no"], r"^INV-NBO-2026-\d{6}$")
+        self.assertEqual(service.print_document(a.db, user(a, COUNTER), "invoice", invoice["id"], pdf_path=str(out / "invoice.pdf"))["status"], "sent")
         self.assertEqual(service.print_document(a.db, user(a, COUNTER), "receipt", paid["id"], pdf_path=str(out / "r.pdf"))["status"], "sent")
         # 7-8: the warehouse computer sees it, receives and packs with real weights; carrier booked
         a.sync(); b.sync()

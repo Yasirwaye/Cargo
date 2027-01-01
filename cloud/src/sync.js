@@ -3,7 +3,7 @@
 // Design rule learned in Phase 0: the database is about 300 ms away from Nairobi, and a free Worker may make only 50 calls.
 // So a push is: ONE batch of reads  ->  every change decided IN MEMORY  ->  ONE batch of writes.
 import { isLocked, lockMoment } from "./auth.js";
-import { json, nowIso, placeholders, rules } from "./lib.js";
+import { json, nowIso, placeholders, rules, sha256hex, toB64 } from "./lib.js";
 import { recoveryState } from "./releases.js";
 
 const REF = /^([A-Z]+)-([A-Z]+)-(\d{4})-(\d{6})$/;
@@ -64,7 +64,7 @@ async function loadContext(env, dev, list) {
   const userIds = ids((m) => [m.user_id, m.op === "user.upsert" || m.op === "user.set_pin" ? m.id : null]);
   const customerIds = ids((m) => (m.op === "customer.upsert" ? m.id : null));
   const shipmentIds = ids((m) => (["shipment.update", "shipment.lock"].includes(m.op) ? m.id
-    : ["package.upsert", "charge.add", "payment.add", "event.add", "review.resolve", "manifest.add", "manifest.remove", "delivery.confirm"].includes(m.op) ? m.data?.shipment_id
+    : ["package.upsert", "charge.add", "payment.add", "event.add", "review.resolve", "manifest.add", "manifest.remove", "delivery.confirm", "invoice.issue", "attachment.add"].includes(m.op) ? m.data?.shipment_id
     : ["manifest.seal", "manifest.dispatch", "manifest.reopen"].includes(m.op) ? m.data?.shipment_ids : null));
   const refs = ids((m) => (m.op === "shipment.create" ? m.data?.ref : null));
   const manifestIds = ids((m) => (["manifest.create", "manifest.seal", "manifest.dispatch", "manifest.cancel", "manifest.reopen"].includes(m.op) ? m.id : ["manifest.add", "manifest.remove"].includes(m.op) ? m.data?.manifest_id : null));
@@ -72,6 +72,9 @@ async function loadContext(env, dev, list) {
   const refItemIds = ids((m) => (m.op === "reference.upsert" ? m.id : null));
   const closeDates = ids((m) => (m.op === "day.close" ? m.data?.business_date : null)).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d));
   const restoreTables = ids((m) => (m.op === "row.restore" ? m.data?.table : null)).filter((x) => rules.synced_tables.includes(x));
+  const invoiceIds = ids((m) => (["invoice.issue", "invoice.void"].includes(m.op) ? m.id : null));
+  const invoiceNos = ids((m) => (m.op === "invoice.issue" ? m.data?.invoice_no : null));
+  const attachmentIds = ids((m) => (m.op === "attachment.add" ? m.id : null));
   const branchOps = list.some((m) => m.op === "branch.update");
   const ownerCheck = list.some((m) => m.op === "user.upsert");
   const closingIds = ids((m) => (m.op === "day.approve" ? m.id : null));
@@ -85,7 +88,7 @@ async function loadContext(env, dev, list) {
   const entityAsks = list.filter((m) => m.op === "review.resolve" && ENTITY_TABLES.includes(m.data?.entity_table) && m.data?.entity_id)
     .map((m) => [m.data.entity_table, m.data.entity_id]);
   const entityQueries = entityAsks.map(([table, id]) => env.DB.prepare(`SELECT * FROM ${table} WHERE id = ? AND tenant_id = ? AND branch_id = ?`).bind(id, t, b));
-  const [seen, users, customers, shipments, packages, blocks, recentPayments, reversed, reviews, manifestRows, itemRows, refRows, closingRows, branchRows, ownerRows, recoveryRows, ...rest] = await env.DB.batch([
+  const [seen, users, customers, shipments, packages, blocks, recentPayments, reversed, reviews, manifestRows, itemRows, refRows, closingRows, branchRows, ownerRows, recoveryRows, invoiceRows, fileRows, attachmentCountRows, billedRows, ...rest] = await env.DB.batch([
     mutationIds.length ? env.DB.prepare(`SELECT mutation_id, result FROM mutations WHERE mutation_id IN (${placeholders(mutationIds.length)})`).bind(...mutationIds) : none,
     userIds.length ? env.DB.prepare(`SELECT * FROM users WHERE tenant_id = ? AND id IN (${placeholders(userIds.length)})`).bind(t, ...userIds) : none,
     customerIds.length ? env.DB.prepare(`SELECT * FROM customers WHERE tenant_id = ? AND branch_id = ? AND id IN (${placeholders(customerIds.length)})`).bind(t, b, ...customerIds) : none,
@@ -93,7 +96,7 @@ async function loadContext(env, dev, list) {
       .bind(t, ...(shipmentIds.length ? shipmentIds : ["-"]), ...(refs.length ? refs : ["-"])) : none,
     packageIds.length + shipmentIds.length ? env.DB.prepare(`SELECT * FROM shipment_packages WHERE tenant_id = ? AND branch_id = ? AND (id IN (${placeholders(packageIds.length || 1)}) OR shipment_id IN (${placeholders(shipmentIds.length || 1)}))`)
       .bind(t, b, ...(packageIds.length ? packageIds : ["-"]), ...(shipmentIds.length ? shipmentIds : ["-"])) : none,
-    refs.length + manifestNos.length ? env.DB.prepare("SELECT scope, year, block_start, block_end FROM number_blocks WHERE scope IN ('shipment', 'manifest') AND (device_id = ?1 OR device_id IN (SELECT device_id FROM devices WHERE tenant_id = ?2 AND branch_id = ?3 AND status = 'REVOKED'))")
+    refs.length + manifestNos.length + invoiceNos.length ? env.DB.prepare("SELECT scope, year, block_start, block_end FROM number_blocks WHERE scope IN ('shipment', 'manifest', 'invoice') AND (device_id = ?1 OR device_id IN (SELECT device_id FROM devices WHERE tenant_id = ?2 AND branch_id = ?3 AND status = 'REVOKED'))")
       .bind(dev.device_id, dev.tenant_id, dev.branch_id) : none,
     shipmentIds.length ? env.DB.prepare(`SELECT shipment_id, amount_minor, currency, method FROM payments WHERE tenant_id = ? AND branch_id = ? AND shipment_id IN (${placeholders(shipmentIds.length)}) AND entry_type = 'payment' AND created_at >= ?`)
       .bind(t, b, ...shipmentIds, new Date(Date.now() - rules.duplicate_payment_minutes * 60000).toISOString()) : none,
@@ -110,6 +113,11 @@ async function loadContext(env, dev, list) {
     branchOps ? env.DB.prepare("SELECT * FROM branches WHERE tenant_id = ? AND id = ?").bind(t, dev.branch_id) : none,
     ownerCheck ? env.DB.prepare("SELECT count(*) AS n FROM users WHERE tenant_id = ? AND role = 'owner' AND status = 'active'").bind(t) : none,
     restoreTables.length ? env.DB.prepare("SELECT key, value FROM platform_settings WHERE key = 'reseed_until'") : none,
+    invoiceIds.length + shipmentIds.length + invoiceNos.length ? env.DB.prepare(`SELECT * FROM invoices WHERE tenant_id = ? AND (id IN (${placeholders(invoiceIds.length || 1)}) OR shipment_id IN (${placeholders(shipmentIds.length || 1)}) OR invoice_no IN (${placeholders(invoiceNos.length || 1)}))`)
+      .bind(t, ...(invoiceIds.length ? invoiceIds : ["-"]), ...(shipmentIds.length ? shipmentIds : ["-"]), ...(invoiceNos.length ? invoiceNos : ["-"])) : none,
+    attachmentIds.length ? env.DB.prepare(`SELECT id, length(data) AS n, mime, sha256 FROM attachment_files WHERE tenant_id = ? AND branch_id = ? AND id IN (${placeholders(attachmentIds.length)})`).bind(t, b, ...attachmentIds) : none,
+    attachmentIds.length ? env.DB.prepare(`SELECT shipment_id, count(*) AS n FROM attachments WHERE tenant_id = ? AND shipment_id IN (${placeholders(shipmentIds.length || 1)}) GROUP BY shipment_id`).bind(t, ...(shipmentIds.length ? shipmentIds : ["-"])) : none,
+    invoiceNos.length ? env.DB.prepare(`SELECT shipment_id, SUM(amount_minor) AS billed FROM shipment_charges WHERE tenant_id = ? AND branch_id = ? AND shipment_id IN (${placeholders(shipmentIds.length || 1)}) GROUP BY shipment_id`).bind(t, b, ...(shipmentIds.length ? shipmentIds : ["-"])) : none,
     ...entityQueries,
     ...closeDates.map((date) => expectedCashQuery(env, dev, date)),
     ...restoreTables.map((tb) => env.DB.prepare(`SELECT name FROM pragma_table_info('${tb}')`)),
@@ -138,6 +146,11 @@ async function loadContext(env, dev, list) {
     manifestItems: new Map(itemRows.results.map((r) => [r.id, r])),
     closings: new Map(closingRows.results.map((r) => [r.id, r])),
     branch: branchRows.results[0] || null,
+    invoices: new Map(invoiceRows.results.filter((r) => r.branch_id === b).map((r) => [r.id, r])),
+    invoiceNos: new Set(invoiceRows.results.map((r) => r.invoice_no)),
+    billed: new Map(billedRows.results.map((r) => [r.shipment_id, r.billed])),
+    files: new Map(fileRows.results.map((r) => [r.id, r])),
+    attachmentCounts: new Map(attachmentCountRows.results.map((r) => [r.shipment_id, r.n])),
     recovery: { reseed_open: Boolean(reseedUntil && reseedUntil > nowIso()) },
     tableColumns: new Map(restoreTables.map((tb, i) => [tb, columnRows[i].results.map((r) => r.name)])),
     owners: ownerRows.results[0]?.n ?? 0,
@@ -282,6 +295,7 @@ const planners = {
     if (d.currency !== ship.currency) return reject("A charge must be in the shipment's currency.");
     const row = { id: m.id, tenant_id: dev.tenant_id, branch_id: dev.branch_id, shipment_id: ship.id, kind: d.kind, description: d.description ?? "", amount_minor: d.amount_minor,
       currency: d.currency, created_by: actor.id, approved_by: d.approved_by ?? null, created_at: nowIso() };
+    ctx.billed.set(ship.id, (ctx.billed.get(ship.id) ?? 0) + d.amount_minor);       // an invoice later in the same push sees this charge
     return done(insertRow(env, dev, "shipment_charges", row));
   },
 
@@ -638,6 +652,56 @@ const planners = {
     ]);
   },
 
+  "invoice.issue"(env, dev, m, ctx, actor) {
+    const d = m.data || {};
+    const ship = ctx.shipments.get(d.shipment_id);
+    if (!ship || ship.voided_at) return reject("Unknown shipment.");
+    if (ship.derived_status === "CANCELLED") return reject("A cancelled shipment cannot be invoiced.");
+    const match = REF.exec(d.invoice_no || "");
+    if (!match || match[1] !== "INV") return reject("Bad invoice number.");
+    if (!ctx.blocks.some((b) => b.scope === "invoice" && b.year === Number(match[3]) && b.block_start <= Number(match[4]) && b.block_end >= Number(match[4]))) return reject("That number is not from this computer's block.");
+    if (ctx.invoices.has(m.id) || ctx.invoiceNos.has(d.invoice_no)) return reject("That invoice number is already used.");
+    if ([...ctx.invoices.values()].some((i) => i.shipment_id === ship.id && i.status === "issued")) return reject("This shipment already has an invoice. Void it first to issue another.");
+    if (d.currency !== ship.currency) return reject("The invoice must be in the shipment's currency.");
+    const lines = Array.isArray(d.lines) ? d.lines : [];
+    if (!lines.length || lines.some((l) => !Array.isArray(l) || typeof l[0] !== "string" || !Number.isInteger(l[1]))) return reject("An invoice needs its lines.");
+    const total = lines.reduce((n, l) => n + l[1], 0);
+    if (total !== d.total_minor || total <= 0) return reject("The invoice total does not add up.");
+    if (total !== (ctx.billed.get(ship.id) ?? 0)) return reject("The charges changed since this invoice was made. Make it again.");
+    const row = { id: m.id, tenant_id: dev.tenant_id, branch_id: dev.branch_id, shipment_id: ship.id, invoice_no: d.invoice_no, currency: ship.currency, total_minor: total, lines: JSON.stringify(lines),
+      bill_to: JSON.stringify(d.bill_to && typeof d.bill_to === "object" ? d.bill_to : {}).slice(0, 1000), status: "issued", issued_by: actor.id, issued_at: nowIso(), voided_by: null, voided_at: null, void_reason: "", row_rev: 1 };
+    ctx.invoices.set(row.id, row);
+    ctx.invoiceNos.add(row.invoice_no);
+    return done(insertRow(env, dev, "invoices", row));
+  },
+
+  "attachment.add"(env, dev, m, ctx, actor) {
+    const d = m.data || {};
+    const ship = ctx.shipments.get(d.shipment_id);
+    if (!ship || ship.voided_at) return reject("Unknown shipment.");
+    if (!["delivery_photo", "document", "other"].includes(d.kind)) return reject("Unknown kind of attachment.");
+    const file = ctx.files.get(m.id);
+    if (!file) return reject("The file has not reached the server. It will be sent again.");
+    if (file.sha256 !== d.sha256 || file.n !== d.size_bytes || file.mime !== d.mime) return reject("The file does not match its description.");
+    const filename = String(d.filename ?? "").replace(/[\\/\u0000-\u001f]/g, "").trim().slice(0, 80);
+    if (!filename) return reject("An attachment needs a file name.");
+    if ((ctx.attachmentCounts.get(ship.id) ?? 0) >= rules.attachments_per_shipment) return reject(`A shipment can hold at most ${rules.attachments_per_shipment} attachments.`);
+    ctx.attachmentCounts.set(ship.id, (ctx.attachmentCounts.get(ship.id) ?? 0) + 1);
+    return done(insertRow(env, dev, "attachments", { id: m.id, tenant_id: dev.tenant_id, branch_id: dev.branch_id, shipment_id: ship.id, kind: d.kind, filename, mime: file.mime, size_bytes: file.n,
+      sha256: file.sha256, note: String(d.note ?? "").slice(0, 300), created_by: actor.id, created_at: nowIso(), row_rev: 1 }));
+  },
+
+  "invoice.void"(env, dev, m, ctx, actor) {
+    const inv = ctx.invoices.get(m.id);
+    if (!inv) return reject("Unknown invoice.");
+    if (inv.status !== "issued") return reject("This invoice was already voided.");
+    const reason = String(m.data?.reason ?? "").trim();
+    if (!reason) return reject("Voiding an invoice needs a reason.");
+    const changes = { status: "voided", voided_by: actor.id, voided_at: nowIso(), void_reason: reason.slice(0, 300) };
+    ctx.invoices.set(inv.id, { ...inv, ...changes, row_rev: inv.row_rev + 1 });
+    return done(guardedUpdate(env, dev, "invoices", inv, changes));
+  },
+
   "print.record"(env, dev, m, ctx, actor) {
     const d = m.data || {};
     if (!["label", "master_label", "consignment_note", "receipt", "invoice", "manifest"].includes(d.doc_type)) return reject("Unknown document type.");
@@ -815,6 +879,35 @@ export async function row(env, url, dev) {             // the server's own copy 
   const where = rules.tenant_wide_tables.includes(table) ? "" : "AND branch_id = ?3";
   const found = await env.DB.prepare(`SELECT * FROM ${table} WHERE id = ?1 AND tenant_id = ?2 ${where}`).bind(...[id, dev.tenant_id, ...(where ? [dev.branch_id] : [])]).first();
   return json(200, { row: found || null });
+}
+
+// ---- attachment bytes: their own calls, because they are large compared with a record --------------------------------------------------------------
+const sniff = (bytes) => (bytes[0] === 0xff && bytes[1] === 0xd8 ? "image/jpeg" : bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47 ? "image/png"
+  : bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46 ? "application/pdf" : null);
+
+export async function putFile(env, dev, bodyText) {
+  let body;
+  try { body = JSON.parse(bodyText); } catch (error) { return json(400, { message: "That request is not valid." }); }
+  if (!/^[0-9a-f-]{36}$/.test(body.id || "") || typeof body.data_b64 !== "string") return json(400, { message: "That request is not valid." });
+  let bytes;
+  try { bytes = Uint8Array.from(atob(body.data_b64), (c) => c.charCodeAt(0)); } catch (error) { return json(400, { message: "That file is not valid." }); }
+  if (!bytes.length || bytes.length > rules.attachment_max_bytes) return json(413, { message: "That file is too large." });
+  const mime = sniff(bytes);
+  if (!mime) return json(400, { message: "Only photos (JPEG, PNG) and PDF files can be attached." });
+  const hash = await sha256hex(bytes);
+  if (body.sha256 && body.sha256 !== hash) return json(400, { message: "The file was damaged on the way. It will be sent again." });
+  const existing = await env.DB.prepare("SELECT tenant_id, branch_id, sha256 FROM attachment_files WHERE id = ?1").bind(body.id).first();
+  if (existing) return existing.tenant_id === dev.tenant_id && existing.branch_id === dev.branch_id && existing.sha256 === hash ? json(200, { ok: true, already: true }) : json(409, { message: "That file id is taken." });
+  const used = await env.DB.prepare("SELECT COALESCE(SUM(length(data)), 0) AS n FROM attachment_files WHERE tenant_id = ?1").bind(dev.tenant_id).first();
+  if (used.n + bytes.length > rules.attachment_tenant_max_bytes) return json(507, { message: "This company has used all its attachment space." });
+  await env.DB.prepare("INSERT INTO attachment_files (id, tenant_id, branch_id, data, mime, sha256, uploaded) VALUES (?1,?2,?3,?4,?5,?6,1)").bind(body.id, dev.tenant_id, dev.branch_id, bytes, mime, hash).run();
+  return json(200, { ok: true });
+}
+
+export async function getFile(env, url, dev) {
+  const row = await env.DB.prepare("SELECT data, mime, sha256 FROM attachment_files WHERE id = ?1 AND tenant_id = ?2 AND branch_id = ?3").bind(url.searchParams.get("id") || "", dev.tenant_id, dev.branch_id).first();
+  if (!row) return json(404, { message: "Not found" });
+  return json(200, { data_b64: toB64(new Uint8Array(row.data)), mime: row.mime, sha256: row.sha256 });
 }
 
 export async function devices(env, dev) {             // the computers of this branch and when each last synced

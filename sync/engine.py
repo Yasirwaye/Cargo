@@ -47,6 +47,43 @@ class SyncEngine:
         with self.db.get_db(write=True) as conn:
             numbers.add_block(conn, scope, year, block["start"], block["end"])
 
+    # ---- attachment bytes: sent before the records that mention them, fetched after -------------------------------------
+    def upload_files(self) -> int:
+        """Send every attachment file the server does not have yet. A file the server refuses for good is marked (-1) so it cannot block syncing; its record is then refused with a reason."""
+        import base64
+        with self.db.get_db() as conn:
+            waiting = [r["id"] for r in conn.execute("SELECT id FROM attachment_files WHERE uploaded = 0")]
+        sent = 0
+        for file_id in waiting:
+            with self.db.get_db() as conn:
+                row = conn.execute("SELECT data, sha256 FROM attachment_files WHERE id = ?", (file_id,)).fetchone()
+            try:
+                self.api.request("POST", "/api/v1/files", {"id": file_id, "data_b64": base64.b64encode(bytes(row["data"])).decode(), "sha256": row["sha256"]})
+                state = 1
+            except Refused as error:
+                if error.status in (400, 413, 409, 507):
+                    state = -1
+                else:
+                    raise
+            with self.db.get_db(write=True) as conn:
+                conn.execute("UPDATE attachment_files SET uploaded = ? WHERE id = ?", (state, file_id))
+            sent += state == 1
+        return sent
+
+    def fetch_files(self, limit: int = 4) -> int:
+        """Download a few attachment files that other computers added and this one does not hold yet (so they are here when someone needs them, even offline)."""
+        with self.db.get_db() as conn:
+            missing = [r["id"] for r in conn.execute("SELECT a.id FROM attachments a WHERE NOT EXISTS (SELECT 1 FROM attachment_files f WHERE f.id = a.id) ORDER BY a.created_at DESC LIMIT ?", (limit,))]
+        from database.queries import attachments
+        got = 0
+        for file_id in missing:
+            try:
+                attachments.data_of(self.db, self.api, file_id)
+                got += 1
+            except Refused:
+                continue
+        return got
+
     # ---- push -------------------------------------------------------------------------------------------------
     def push(self, extra_headers: dict = None) -> SyncReport:
         report = SyncReport()
@@ -186,11 +223,16 @@ class SyncEngine:
 
     # ---- one cycle --------------------------------------------------------------------------------------------
     def sync(self, year: int, **options) -> SyncReport:
-        for scope in ("shipment", "receipt", "manifest"):
+        for scope in ("shipment", "receipt", "manifest", "invoice"):
             self.ensure_numbers(year, scope=scope)
+        self.upload_files()
         report = self.push(options.get("push_headers"))
         self.reconcile()
         report.pulled = self.pull(options.get("interrupt_after"))
+        try:
+            self.fetch_files()
+        except Offline:
+            pass
         with self.db.get_db(write=True) as conn:
             conn.execute("INSERT OR REPLACE INTO sync_state (key, value) VALUES ('last_sync_at', ?)", (now_iso(),))
         return report

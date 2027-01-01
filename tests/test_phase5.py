@@ -12,7 +12,7 @@ from pathlib import Path
 from PySide6.QtWidgets import QApplication
 
 from database import backups
-from database.queries import branding, customers, payments, rates, shipments, staff
+from database.queries import branding, customers, invoices, payments, rates, shipments, staff
 from database.queries.permissions import NotAllowed
 from licensing.export import export_all
 from printing import service
@@ -80,7 +80,8 @@ class ManagementSyncTests(p2.Base):
         self.assertEqual((got["company_name"], got["phone"], got["footer_text"]), ("Labuuh Cargo Ltd", "+254 700 000 000", "Thank you for shipping with us"))
         sid = self.shipment(b, carrier=p2.unique())
         path = str(Path(tempfile.mkdtemp()) / "inv.pdf")
-        service.print_document(b.db, {"id": COUNTER, "name": "Counter"}, "invoice", sid, pdf_path=path)
+        inv = invoices.issue(b.db, COUNTER, sid, year=p2.YEAR)["id"]
+        service.print_document(b.db, {"id": COUNTER, "name": "Counter"}, "invoice", inv, pdf_path=path)
         from pypdf import PdfReader
         text = " ".join(PdfReader(path).pages[0].extract_text().split())
         for expected in ("LABUUH CARGO LTD", "Eastleigh, 1st Avenue, Nairobi", "+254 700 000 000", "Thank you for shipping with us"):

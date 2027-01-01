@@ -132,7 +132,8 @@ export async function admin(env, request, url) {
       }
       if (!/^[a-z_]+$/.test(table)) return json(400, { message: "Bad table." });
       const after = Number(url.searchParams.get("after") || 0);
-      const { results } = await env.DB.prepare(`SELECT rowid AS _rowid, * FROM ${table} WHERE rowid > ?1 ORDER BY rowid LIMIT 200`).bind(after).all();
+      const columns = table === "attachment_files" ? "id, tenant_id, branch_id, mime, sha256, length(data) AS bytes" : "*";       // the file bytes stay on the computers and the server; photos are re-sent from the computers after a restore
+      const { results } = await env.DB.prepare(`SELECT rowid AS _rowid, ${columns} FROM ${table} WHERE rowid > ?1 ORDER BY rowid LIMIT 200`).bind(after).all();
       return json(200, { rows: results, next: results.length === 200 ? results[results.length - 1]._rowid : null });
     }
     case "POST devices/revoke":

@@ -6,7 +6,7 @@ from database.queries import operations, reference, shipments
 from sync.engine import RULES
 from ui.dialogs.shipment_dialogs import _Dialog
 from ui.tabs.common import STATUS_NAMES, make_table
-from ui.widgets import label, row
+from ui.widgets import button, label, row
 
 
 class PackDialog(_Dialog):
@@ -88,10 +88,24 @@ class DeliveryDialog(_Dialog):
         self.day = QLineEdit((datetime.now(timezone.utc) + timedelta(hours=3)).strftime("%Y-%m-%d"))
         self.note = QLineEdit()
         self.note.setPlaceholderText("Note, for example how the delivery was confirmed (optional)")
+        self.photo = ""                                     # a test can set this to skip the file chooser
+        self.photo_label = label("No photo chosen (optional)", "caption")
         self.layout_.addWidget(self.receiver)
         self.layout_.addLayout(row(label("Delivered on (YYYY-MM-DD)", "caption"), self.day))
         self.layout_.addWidget(self.note)
+        self.layout_.addLayout(row(button("Attach a photo or screenshot of the delivery...", self.choose_photo, "quiet"), self.photo_label, 1))
         self.finish("Confirm delivery")
 
+    def choose_photo(self) -> None:
+        from ui.dialogs.attachment_dialogs import choose_file
+        chosen = choose_file(self)
+        if chosen:
+            self.photo = chosen
+            self.photo_label.setText(chosen.replace("\\", "/").rsplit("/", 1)[-1])
+
     def run(self) -> None:
+        from database.queries import attachments
+        prepared = attachments.prepare(self.photo) if self.photo else None            # checked first, so a bad file cannot leave a delivery half recorded
         operations.confirm_delivery(self.ctx.db, self.user["id"], self.shipment["id"], self.receiver.text(), self.day.text().strip(), self.note.text())
+        if prepared:
+            attachments.add(self.ctx.db, self.user["id"], self.shipment["id"], prepared, "delivery_photo", "Delivery confirmation")

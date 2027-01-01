@@ -11,7 +11,7 @@ from ui.widgets import button, label, page_layout, row
 
 
 class ReportsTab(QWidget):
-    """The six reports. Pick one, pick the days, read it, and save it as a spreadsheet (CSV) file."""
+    """The seven reports. Pick one, pick the days, read it, and save it as a spreadsheet (CSV) file."""
 
     def __init__(self, ctx, window):
         super().__init__()

@@ -20,3 +20,5 @@ Tests: `tests/test_reports.py` (9: each report's totals are compared with indepe
 - The activity log and the computers list come from the server, so they need the internet.
 - Reports are worked out from this computer's own copy of the data; a computer that has not synced recently shows less. The header's sync state says how fresh it is.
 - No PDF version of the reports yet (CSV only, as planned).
+
+*Update: a seventh report, Invoices (issued and voided), was added with the invoice work; the accountant sees six of the seven.*

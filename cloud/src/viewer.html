@@ -78,7 +78,11 @@ async function detail(id){const j=await call("shipment?id="+encodeURIComponent(i
  c.push(h("div",{class:"card"},h("h3",{},"Packages"),...j.packages.map(p=>line(p.package_ref.slice(-3)+" "+(p.description||""),(p.weight_g/1000)+" kg"))));
  c.push(h("div",{class:"card"},h("h3",{},"Where it has been"),...j.events.map(e=>h("div",{class:"row"},h("span",{},when(e.occurred_at)+"  "+(STEP[e.type]||e.type)+(e.validation_state==="flagged"?" (flagged)":"")),h("span",{class:"small"},[e.who,e.note].filter(Boolean).join(" · ")))),
   ...j.manifests.map(m=>line("Manifest "+m.manifest_no+" ("+m.carrier+")",m.status==="dispatched"?`handed to ${m.handed_to_name||"?"}, ${m.packages_counted||"?"} parcel(s)`:m.status)),
-  ...(j.delivery?[line("Delivered to",j.delivery.receiver_name+" on "+j.delivery.delivered_on)]:[])));
+  ...(j.delivery?[line("Delivered to",j.delivery.receiver_name+" on "+j.delivery.delivered_on)]:[]),
+  ...(j.invoices||[]).map(i=>line("Invoice "+i.invoice_no+(i.status==="voided"?" (VOIDED: "+i.void_reason+")":""),money(i.total_minor,i.currency)))));
+ if((j.attachments||[]).length)c.push(h("div",{class:"card"},h("h3",{},"Photos and files"),...j.attachments.map(a=>{const box=h("div",{class:"row"},h("span",{},(a.kind==="delivery_photo"?"Delivery photo: ":"")+a.filename+" ("+Math.round(a.size_bytes/1024)+" KB)"));
+  if(a.mime.startsWith("image/"))box.append(h("button",{class:"link",onclick:async ev=>{const b=ev.target;b.disabled=true;try{const r=await call("attachment?id="+encodeURIComponent(a.id));const img=h("img",{src:"data:"+r.mime+";base64,"+r.data_b64,style:"max-width:100%;border-radius:8px;margin-top:6px"});b.replaceWith(img)}catch(e){b.disabled=false}}},"Show photo"));
+  else box.append(h("span",{class:"small"},"open on the computer"));return box})));
  $("main").replaceChildren(...c.filter(Boolean));window.scrollTo(0,0)}
 async function render(message){if(!token)return login(message);shell(true);nav();$("main").replaceChildren(h("div",{class:"small"},"Loading..."));
  try{await({today,find,status:byStatus,owed,health}[tab]())}catch(e){if(!["signed out","blocked"].includes(e.message))$("main").replaceChildren(h("div",{class:"card bad"},e.message))}}

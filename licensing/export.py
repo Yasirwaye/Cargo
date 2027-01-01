@@ -21,10 +21,20 @@ def export_all(db, folder) -> dict:
                 writer.writerow(columns)
                 writer.writerows(rows)
             counts[table] = len(rows)
+    import re
+    with db.get_db() as conn:                                        # the attached photos and documents, one folder per shipment, as far as they are on this computer
+        files = conn.execute("SELECT a.id, a.filename, a.kind, s.ref, f.data FROM attachments a JOIN shipments s ON s.id = a.shipment_id JOIN attachment_files f ON f.id = a.id").fetchall()
+        missing = conn.execute("SELECT count(*) FROM attachments a WHERE NOT EXISTS (SELECT 1 FROM attachment_files f WHERE f.id = a.id)").fetchone()[0]
+    for f in files:
+        target = folder / "attachments" / re.sub(r"[^\w.-]", "_", f["ref"])
+        target.mkdir(parents=True, exist_ok=True)
+        clean = re.sub(r"[^\w. ()-]", "_", f["filename"])
+        (target / f"{f['kind']}-{f['id'][:8]}-{clean}").write_bytes(bytes(f["data"]))
+    counts["attachment files"] = len(files)
     import config
     from datetime import datetime
     (folder / "export_info.txt").write_text(
         f"Labuuh Cargo data export\nCompany: {db.get_setting('tenant_name')}\nBranch: {db.get_setting('branch_name')}\nProgram version: {config.APP_VERSION}\n"
         f"Exported: {datetime.now():%Y-%m-%d %H:%M:%S}\n\nOne CSV file per table; amounts are in minor units (cents). PIN verifiers are never exported.\n\n"
-        + "\n".join(f"{table}: {n} rows" for table, n in counts.items()) + "\n", encoding="utf-8")
+        + "\n".join(f"{table}: {n} rows" for table, n in counts.items()) + (f"\n\n{missing} attached file(s) are listed in attachments.csv but were not on this computer yet (connect it to the internet and sync to fetch them)." if missing else "") + "\n", encoding="utf-8")
     return counts

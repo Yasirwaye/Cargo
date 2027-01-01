@@ -121,6 +121,7 @@ def custody(db, shipment_id: str) -> dict:
         items = conn.execute("SELECT i.*, m.manifest_no, u.name AS by_name FROM manifest_items i JOIN manifests m ON m.id = i.manifest_id LEFT JOIN users u ON u.id = i.added_by WHERE i.shipment_id = ?", (shipment_id,)).fetchall()
         handovers = {r["manifest_id"]: dict(r) for r in conn.execute("SELECT h.*, u.name AS by_name FROM handovers h LEFT JOIN users u ON u.id = h.from_user_id")}
         delivery = conn.execute("SELECT * FROM delivery_confirmations WHERE shipment_id = ? ORDER BY created_at", (shipment_id,)).fetchall()
+        files = conn.execute("SELECT a.*, u.name AS who FROM attachments a LEFT JOIN users u ON u.id = a.created_by WHERE a.shipment_id = ? ORDER BY a.created_at", (shipment_id,)).fetchall()
     steps = []
     if not any(e["type"] == "CREATED" for e in events):
         steps.append({"at": ship["created_at"], "what": "Registered", "who": ship["creator"] or "", "note": "", "package_id": None, "flagged": False})
@@ -128,6 +129,8 @@ def custody(db, shipment_id: str) -> dict:
         steps.append({"at": e["occurred_at"], "what": e["type"], "who": e["actor"] or "", "note": e["note"] or "", "package_id": e["package_id"], "flagged": e["validation_state"] == "flagged"})
     for d in delivery:
         steps.append({"at": d["created_at"], "what": "DELIVERY_CONFIRMED", "who": "", "note": f"Received by {d['receiver_name']} on {d['delivered_on']}", "package_id": None, "flagged": False})
+    for f in files:
+        steps.append({"at": f["created_at"], "what": "PHOTO" if f["kind"] == "delivery_photo" else "FILE", "who": f["who"] or "", "note": f["filename"] + (f" ({f['note']})" if f["note"] else ""), "package_id": None, "flagged": False})
     result = {"shipment": sorted(steps, key=lambda s: s["at"]), "packages": {}}
     for p in packages:
         own = [dict(s) for s in steps if s["package_id"] in (None, p["id"])]

@@ -1,9 +1,10 @@
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QComboBox, QLineEdit, QScrollArea, QSplitter, QVBoxLayout, QWidget
 
-from database.queries import manifests, reference, shipments
+from database.queries import attachments, invoices, manifests, reference, shipments
 from database.queries.permissions import NotAllowed
-from ui.dialogs.manifest_dialogs import UnlockDialog
+from ui.dialogs.attachment_dialogs import AddAttachmentDialog, ViewAttachmentDialog
+from ui.dialogs.manifest_dialogs import UnlockDialog, VoidInvoiceDialog
 from ui.dialogs.print_dialogs import PrintDialog
 from ui.dialogs.shipment_dialogs import CarrierDialog, ChargeDialog, PackageDialog, PaymentDialog, ReverseDialog
 from ui.styles.theme_engine import show_error, show_info
@@ -157,10 +158,27 @@ class ShipmentsTab(QWidget):
         box.addLayout(row(carrier_button, 1))
         self.detail_layout.addWidget(frame)
 
+        frame, box = panel("Photos and files")
+        self.files = attachments.for_shipment(self.ctx.db, s["id"])
+        self.file_table = make_table(["File", "What", "Size", "Added by", "When"])
+        fill_table(self.file_table, [[a["filename"], attachments.KINDS.get(a["kind"], a["kind"]) + ("" if a["here"] else " (not on this computer yet)"), f"{a['size_bytes'] // 1000} KB", a["who"] or "", when(a["created_at"])[:11]]
+                                     for a in self.files], ids=[a["id"] for a in self.files])
+        fit_height(self.file_table, len(self.files))
+        box.addWidget(self.file_table)
+        box.addLayout(row(button("View selected", self.view_file, "quiet"), button("Attach a file...", self.add_file, "quiet"), 1))
+        self.detail_layout.addWidget(frame)
+
         frame, box = panel("Print")
         box.addLayout(row(button("Labels...", lambda: self.print_doc("label"), "secondary"), button("Master label...", lambda: self.print_doc("master_label"), "quiet"),
-                          button("Consignment note...", lambda: self.print_doc("consignment_note"), "quiet"), button("Invoice...", lambda: self.print_doc("invoice"), "quiet"),
+                          button("Consignment note...", lambda: self.print_doc("consignment_note"), "quiet"), button("Invoice...", self.invoice, "quiet"),
                           button("Receipt of selected payment...", lambda: self.print_doc("receipt"), "quiet"), 1))
+        sheet = invoices.for_shipment(self.ctx.db, s["id"])
+        for inv in sheet:
+            box.addWidget(label(("Invoice " if inv["status"] == "issued" else "VOIDED invoice ") + invoices.describe(inv), "hint" if inv["status"] == "voided" else "caption"))
+        if not sheet:
+            box.addWidget(label("No invoice yet: 'Invoice...' issues one (with the next invoice number) from the charges as they are now.", "caption"))
+        if any(i["status"] == "issued" for i in sheet) and role in ("owner", "manager"):
+            box.addLayout(row(button("Void the invoice...", self.void_invoice, "quiet"), 1))
         self.detail_layout.addWidget(frame)
         self.detail_layout.addStretch()
         for widget in self.detail.findChildren(QWidget):
@@ -218,6 +236,43 @@ class ShipmentsTab(QWidget):
             show_error(self, "Record this step", str(error))
             return
         self._done()
+
+    def add_file(self) -> None:
+        if AddAttachmentDialog(self.ctx, self.window.user, self.shown, "document", self).exec():
+            self._done()
+
+    def view_file(self) -> None:
+        chosen = next((a for a in self.files if a["id"] == selected_id(self.file_table)), None)
+        if not chosen:
+            show_info(self, "View", "Select a file in the table first.")
+            return
+        ViewAttachmentDialog(self.ctx, chosen, self).exec()
+
+    def invoice(self) -> None:
+        """Issue the shipment's invoice if it has none yet, then print (or save) it. Only one invoice is in force at a time."""
+        from PySide6.QtWidgets import QMessageBox
+        active = invoices.active_for(self.ctx.db, self.shown["id"])
+        if not active:
+            total = sum(c["amount_minor"] for c in self.shown["charges"])
+            ask = QMessageBox.question(self, "Issue an invoice", f"Issue an invoice for {money(total, self.shown['currency'])} (the charges as they are now)? It gets the next invoice number and cannot be edited, only voided.")
+            if ask != QMessageBox.StandardButton.Yes:
+                return
+            try:
+                made = invoices.issue(self.ctx.db, self.window.user["id"], self.shown["id"], year=self.ctx.year())
+            except (ValueError, NotAllowed) as error:
+                show_error(self, "Invoice", str(error))
+                return
+            self.window.data_changed()
+            active = invoices.get(self.ctx.db, made["id"])
+        dialog = PrintDialog(self.ctx, self.window.user, "invoice", active["id"], title=f"Invoice {active['invoice_no']}", parent=self)
+        if dialog.exec():
+            self.window.data_changed()
+            show_info(self, "Print", f"{dialog.result['pages']} page(s) done.")
+
+    def void_invoice(self) -> None:
+        active = invoices.active_for(self.ctx.db, self.shown["id"])
+        if active and VoidInvoiceDialog(self.ctx, self.window.user, active, self).exec():
+            self._done()
 
     def print_doc(self, doc_type: str) -> None:
         entity = self.shown["id"]

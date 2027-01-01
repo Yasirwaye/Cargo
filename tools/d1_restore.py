@@ -14,7 +14,7 @@ import sys
 import uuid
 from pathlib import Path
 
-SKIP_TABLES = {"_guard"}
+SKIP_TABLES = {"_guard", "attachment_files"}      # the backup holds only a list of the files; the computers send the bytes again (Management > Re-send all my data)
 ORDER = ["tenants", "branches", "devices", "licenses", "users", "customers", "shipments", "shipment_packages", "shipment_charges", "payments", "shipment_events", "review_items", "exchange_rates",
          "reference_items", "cash_exchanges", "manifests", "manifest_items", "handovers", "print_jobs", "delivery_confirmations", "day_closings"]
 

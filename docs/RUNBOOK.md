@@ -52,6 +52,10 @@ The restore gives the database a new "epoch": every computer notices at its next
 | Rotate the viewer secret | changes every viewer PIN hash: all viewers must be re-made; do it only if leaked |
 | Rotate the licence key | a new key needs every computer re-enrolled: avoid; protect the key instead |
 
+## Photos and files: how much space
+
+Files live in the server database (`attachment_files`). Each is at most 350 KB (about 120 KB for a typical photo); a company is stopped at 200 MB and a shipment at 10 files. To see the use: `cd cloud && npx wrangler d1 execute NAME --remote --config wrangler.deploy.jsonc --command "SELECT tenant_id, count(*) AS files, sum(length(data))/1000000 AS mb FROM attachment_files GROUP BY tenant_id"`. The server backup (`tools/d1_backup.py`) lists the files but does not carry their bytes; after a restore the computers send the bytes again (recovery window + "Re-send all my data"). The copies on the computers are in each computer's own backups.
+
 ## Something is wrong: quick guide
 
 | Symptom | Likely cause / action |

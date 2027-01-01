@@ -1,11 +1,11 @@
 import PAGE from "./dashboard.html";
 import VIEW_PAGE from "./viewer.html";
 import { admin } from "./admin.js";
-import { authenticate } from "./auth.js";
+import { authenticate, isLocked } from "./auth.js";
 import { enroll } from "./enroll.js";
 import { licenceAnswer } from "./license.js";
 import { json } from "./lib.js";
-import { audit, blocks, devices, pull, push, row } from "./sync.js";
+import { audit, blocks, devices, getFile, pull, push, putFile, row } from "./sync.js";
 import { manageViewers, viewer } from "./viewer.js";
 import { minimumVersion, olderThan, recoveryState, versionAnswer } from "./releases.js";
 
@@ -13,7 +13,7 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname === "/health") return json(200, { ok: true });
-    if (url.pathname === "/view" || url.pathname === "/view/") return new Response(VIEW_PAGE, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": "default-src 'none'; connect-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'" } });
+    if (url.pathname === "/view" || url.pathname === "/view/") return new Response(VIEW_PAGE, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": "default-src 'none'; connect-src 'self'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'" } });
     if (url.pathname === "/admin" || url.pathname === "/admin/") return new Response(PAGE, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
     if (url.pathname.startsWith("/admin/api/")) return admin(env, request, url);
     if (url.pathname.startsWith("/api/v1/view/")) return viewer(env, request, url);                      // can only read
@@ -33,6 +33,8 @@ export default {
     if (request.method === "GET" && url.pathname === "/api/v1/pull") return pull(env, url, dev);
     if (request.method === "GET" && url.pathname === "/api/v1/row") return row(env, url, dev);
     if (request.method === "POST" && url.pathname === "/api/v1/blocks") return blocks(env, dev, bodyText);
+    if (request.method === "POST" && url.pathname === "/api/v1/files") return isLocked(dev) ? json(403, { locked: true, message: "This computer is locked." }) : putFile(env, dev, bodyText);
+    if (request.method === "GET" && url.pathname === "/api/v1/files") return getFile(env, url, dev);
     if (request.method === "GET" && url.pathname === "/api/v1/devices") return devices(env, dev);
     if (request.method === "GET" && url.pathname === "/api/v1/audit") return audit(env, url, dev);
     if (request.method === "GET" && url.pathname === "/api/v1/version") return versionAnswer(env);

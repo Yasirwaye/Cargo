@@ -32,7 +32,7 @@ def receipt() -> dict:
 
 
 def invoice() -> dict:
-    return _snap("invoice", [{**COMMON, "shipment_ref": "LBC-NBO-2027-000457", "bill_to": ["Ali Mohamed", "0700 111 222"], "route_lines": ["To: Amina Hassan", "Mogadishu, Somalia", "Carrier: DHL  Tracking: 1234567890"],
+    return _snap("invoice", [{**COMMON, "invoice_no": "INV-NBO-2027-000031", "issued_on": "2027-01-01", "voided": False, "void_reason": "", "shipment_ref": "LBC-NBO-2027-000457", "bill_to": ["Ali Mohamed", "0700 111 222"], "route_lines": ["To: Amina Hassan", "Mogadishu, Somalia", "Carrier: DHL  Tracking: 1234567890"],
                               "lines": [["Freight", "KES 18,500.00"], ["Packaging", "KES 500.00"]], "total": "KES 19,000.00", "paid": "KES 10,000.00", "balance": "KES 9,000.00",
                               "payments": ["2027-01-01  KES 10,000.00  M-Pesa  RCT-NBO-2027-000122"]}], "LBC-NBO-2027-000457")
 

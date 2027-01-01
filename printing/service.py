@@ -122,7 +122,8 @@ def print_document(db, user: dict, doc_type: str, entity_id: str, *, printer: st
     if kind == "reprint" and not reason:
         raise NeedReason("This was printed before. Say why it is being printed again.")
     if snapshot is None:
-        original = last_original(db, doc_type, entity_id) if (kind == "reprint" and use_saved_copy) else None
+        # an invoice is rebuilt each time: its lines are frozen in the invoice itself, and a reprint must show whether it has been VOIDED since
+        original = last_original(db, doc_type, entity_id) if (kind == "reprint" and use_saved_copy and doc_type != "invoice") else None
         snapshot = json.loads(original["snapshot"]) if original else build(db, user["name"], doc_type, entity_id, package_ids)
         if original and package_ids and doc_type == "label":          # a single label of a set that was printed before: take just those pages from the saved copy
             wanted = {p["code"] for p in build(db, user["name"], "label", entity_id, package_ids)["pages"]}

@@ -70,7 +70,7 @@ def read_tail(path):
 
 
 def purge():
-    tables = ["viewers", "audit_log", "change_log", "delivery_confirmations", "day_closings", "print_jobs", "handovers", "manifest_items", "manifests", "cash_exchanges", "reference_items", "shipment_events", "payments", "shipment_charges", "shipment_packages", "shipments", "customers", "review_items", "users", "enrolment_codes", "number_blocks", "exchange_rates"]
+    tables = ["attachments", "attachment_files", "invoices", "viewers", "audit_log", "change_log", "delivery_confirmations", "day_closings", "print_jobs", "handovers", "manifest_items", "manifests", "cash_exchanges", "reference_items", "shipment_events", "payments", "shipment_charges", "shipment_packages", "shipments", "customers", "review_items", "users", "enrolment_codes", "number_blocks", "exchange_rates"]
     sql = [f"DELETE FROM licenses WHERE device_id IN (SELECT device_id FROM devices WHERE tenant_id = '{TENANT}');",
            f"DELETE FROM mutations WHERE device_id IN (SELECT device_id FROM devices WHERE tenant_id = '{TENANT}');"]
     sql += [f"DELETE FROM {t} WHERE tenant_id = '{TENANT}';" for t in tables]
@@ -151,16 +151,31 @@ def _smoke(Pc, admin):
     _app = QApplication.instance() or QApplication([])
     who = {"id": ids["counter"], "name": "Smoke Counter"}
     pdf = str(Path(tempfile.mkdtemp()) / "invoice.pdf")
-    printed = service.print_document(a.db, who, "invoice", second["id"], pdf_path=pdf)
+    from database.queries import invoices
+    invoice = invoices.issue(a.db, ids["counter"], second["id"], year=2027)["id"]
+    printed = service.print_document(a.db, who, "invoice", invoice, pdf_path=pdf)
     a.sync()
     b.sync()
     try:
-        service.print_document(b.db, who, "invoice", second["id"], pdf_path=pdf)
+        service.print_document(b.db, who, "invoice", invoice, pdf_path=pdf)
         needs_reason = False
     except service.NeedReason:
         needs_reason = True
+    from database.queries import attachments as attachment_module
+    from PySide6.QtGui import QColor, QImage
+    tiny = Path(tempfile.mkdtemp()) / "proof.png"
+    picture = QImage(120, 80, QImage.Format.Format_RGB32)
+    picture.fill(QColor("#336699"))
+    picture.save(str(tiny), "PNG")
+    attached = attachment_module.add(a.db, ids["counter"], second["id"], tiny, "delivery_photo", "smoke")
+    a.sync()
+    b.sync()
+    a.sync()
+    fetched = b.rows("SELECT uploaded FROM attachment_files WHERE id = ?", (attached,))
+    checks.update({"a photo was attached, uploaded, and fetched by the other PC": bool(fetched) and fetched[0]["uploaded"] == 1 and attachment_module.data_of(a.db, a.api, attached) == attachment_module.data_of(b.db, b.api, attached),
+                   "the invoice reached the other PC": len(invoices.for_shipment(b.db, second["id"])) == 1})
     checks.update({"an invoice PDF was written and recorded as the original": printed["status"] == "sent" and printed["kind"] == "original" and Path(pdf).stat().st_size > 1000,
-                   "the other PC sees the print in its history": len(service.history(b.db, "invoice", second["id"])) == 1,
+                   "the other PC sees the print in its history": len(service.history(b.db, "invoice", invoice)) == 1,
                    "a reprint on the other PC needs a reason": needs_reason,
                    "both PCs hold identical data after printing": a.digest() == b.digest()})
     # --- delivery confirmation, custody and the day-closing count ---

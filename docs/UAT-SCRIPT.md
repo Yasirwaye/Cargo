@@ -9,14 +9,17 @@ Use the training setup (`python tools/demo.py --training`, or a test company on 
 | 3 | Counter | **Pay** KES 5,000 cash (more than due) | The screen says give back KES 500; the balance is 0 | | |
 | 4 | Counter | Register a second shipment in USD and pay part in KES (the rate is on screen) | The payment shows the rate used; the balance is right in USD | | |
 | 5 | Counter | **Print** the labels, the consignment note and the receipt (or save as PDF) | Labels: one per package, "P 1 / 2"; the codes scan on a phone | | |
+| 5b | Counter | **Invoice...** on the shipment: confirm "Issue an invoice"; print it | A number `INV-NBO-2027-......` is shown on the page; pressing Invoice again prints the same one (no second number) | | |
 | 6 | Counter | Print the same labels again | It says REPRINT, asks for a reason, and the page is marked REPRINT | | |
 | 7 | Warehouse (other computer) | The shipment appears within a minute; **Receive**, then **Weigh and pack** with real weights and a packaging note | Status Packed; the counter's computer shows the new weights | | |
 | 8 | Counter | Book on the carrier's website (pretend): type the carrier and tracking number | Saved | | |
 | 9 | Warehouse | **Dispatch**: new manifest for that carrier, add the shipment, seal, hand over (type a wrong parcel count first, then the right one, and a driver name) | The wrong count is refused; after handover the shipment says "With carrier" and is LOCKED | | |
 | 10 | Counter | Try to change the carrier of the handed-over shipment | Refused: locked | | |
 | 11 | Manager | Unlock it with a reason, correct the tracking number | Works; the reason is in the activity log | | |
-| 12 | Warehouse | Tracking update "in transit"; then **Confirm delivery** with the receiver's name | Status Delivered; the custody list shows every step with names | | |
+| 12 | Warehouse | Tracking update "in transit"; then **Confirm delivery** with the receiver's name and **attach a photo or screenshot** of the delivery | Status Delivered; the custody list shows every step with names | | |
 | 13 | Warehouse | Put a shipment **on hold** without a reason, then with one | The first is refused | | |
+| 13b | Manager | **Void the invoice** with a reason, then issue a new one | The old one prints VOIDED with the reason; the new one has a NEW number; the balance did not change | | |
+| 13c | Counter | On another computer open the shipment: *Photos and files* > View selected | The photo opens (it arrives within a minute); the phone page shows it with "Show photo" | | |
 | 14 | Manager | Reverse one payment with a reason | The payment stays listed; a reversal is added; the balance is right | | |
 | 15 | Counter | **Day closing**: count cash KES and USD; type a wrong amount | A reason is demanded for a difference | | |
 | 16 | Manager | Approve the count | Approved; a count you made yourself cannot be approved by you | | |

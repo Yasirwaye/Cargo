@@ -72,7 +72,7 @@ class Phase5Screens(unittest.TestCase):
         page = window.pages["reports"]
         window.tabs.setCurrentWidget(page)
         page.refresh()
-        self.assertEqual(page.which.count(), 6)
+        self.assertEqual(page.which.count(), 7)
         out = Path(tempfile.mkdtemp())
         for i in range(page.which.count()):
             page.which.setCurrentIndex(i)
@@ -97,7 +97,7 @@ class Phase5Screens(unittest.TestCase):
         self.assertIn("2027-01-31", page.message.text())
         accountant = self.window("accountant", ctx).pages["reports"]
         accountant.refresh()
-        self.assertEqual(accountant.which.count(), 5)
+        self.assertEqual(accountant.which.count(), 6)
         self.assertNotIn("Staff activity", [accountant.which.itemText(i) for i in range(accountant.which.count())])
 
     def test_staff_company_details_computers_and_the_activity_log(self):

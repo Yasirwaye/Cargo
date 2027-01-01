@@ -13,7 +13,7 @@ from pypdf import PdfReader
 from PySide6.QtGui import QFontDatabase, QImage
 from PySide6.QtWidgets import QApplication
 
-from database.queries import customers, manifests, payments, reference, shipments
+from database.queries import customers, invoices, manifests, payments, reference, shipments
 from printing import render, samples, service, sheet, snapshots
 from printing.service import NeedReason
 from sync import numbers
@@ -47,11 +47,15 @@ class Base(unittest.TestCase):
         self.out = Path(tempfile.mkdtemp())
         with self.db.get_db(write=True) as conn:
             numbers.add_block(conn, "manifest", YEAR, 1, 50)
+            numbers.add_block(conn, "invoice", YEAR, 1, 50)
         self.cid = customers.create_customer(self.db, self.counter["id"], "Ali Mohamed", "0700 111 222")
 
     def shipment(self, packages=3, currency="KES", **kw):
         return shipments.create_shipment(self.db, self.counter["id"], self.cid, RECIPIENT, [PACKAGE] * packages, [{"kind": "freight", "amount_minor": 150000}], currency,
                                          year=YEAR, carrier="DHL", tracking_no="TRK-1", **kw)["id"]
+
+    def invoice(self, shipment_id):
+        return invoices.issue(self.db, self.counter["id"], shipment_id, year=YEAR)["id"]
 
     def pdf(self, name="x.pdf"):
         return str(self.out / name)
@@ -111,7 +115,7 @@ class PdfTests(Base):
             shipments.add_event(self.db, self.counter["id"], sid, status)
         man = manifests.create(self.db, self.counter["id"], "DHL", year=YEAR)
         manifests.add_shipment(self.db, self.counter["id"], man["id"], sid)
-        cases = [("label", sid, 3, (100, 150)), ("master_label", sid, 1, (100, 150)), ("consignment_note", sid, 2, (210, 297)), ("invoice", sid, 1, (210, 297)),
+        cases = [("label", sid, 3, (100, 150)), ("master_label", sid, 1, (100, 150)), ("consignment_note", sid, 2, (210, 297)), ("invoice", self.invoice(sid), 1, (210, 297)),
                  ("receipt", pay["id"], 1, (210, 297)), ("manifest", man["id"], 1, (210, 297))]
         for doc, entity, pages, size in cases:
             path = self.pdf(f"{doc}.pdf")
@@ -181,7 +185,7 @@ class HistoryTests(Base):
         self.assertEqual(len(PdfReader(self.pdf("b.pdf")).pages), 1)
 
     def test_a_failed_print_is_recorded_does_not_count_as_the_original_and_can_be_retried(self):
-        sid = self.shipment(1)
+        sid = self.invoice(self.shipment(1))
         bad = service.print_document(self.db, self.counter, "invoice", sid, printer="No Such Printer 123")
         self.assertEqual(bad["status"], "failed")
         self.assertIn("no printer called", bad["error"])
@@ -201,7 +205,7 @@ class HistoryTests(Base):
             service.reprint_from_history(self.db, self.counter, first["job_id"], " ", pdf_path=self.pdf("n3.pdf"))
 
     def test_every_print_is_queued_for_the_other_computers_and_nothing_personal_is_added_to_the_log_beyond_the_snapshot(self):
-        sid = self.shipment(1)
+        sid = self.invoice(self.shipment(1))
         service.print_document(self.db, self.counter, "invoice", sid, pdf_path=self.pdf("i.pdf"))
         with self.db.get_db() as conn:
             ops = [json.loads(r["payload"]) for r in conn.execute("SELECT payload FROM outbox")]

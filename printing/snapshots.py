@@ -2,7 +2,7 @@
 so a reprint is drawn from exactly the same content even if the shipment was edited afterwards. Nothing in here draws anything."""
 from datetime import datetime, timedelta, timezone
 
-from database.queries import branding, manifests, reference, shipments
+from database.queries import branding, invoices, manifests, reference, shipments
 from database.queries.money import format_money
 from printing import documents
 
@@ -74,18 +74,21 @@ def consignment_note(db, staff_name: str, shipment_id: str) -> dict:
     return _snapshot("consignment_note", pages, f"Consignment note {s['ref']}", s["ref"], shipment_id)
 
 
-def invoice(db, staff_name: str, shipment_id: str) -> dict:
-    s = shipments.get_shipment(db, shipment_id)
+def invoice(db, staff_name: str, invoice_id: str) -> dict:
+    """The invoice as it was issued: its own number and charges. Paid and balance are as at the moment of printing. A voided invoice prints with VOIDED on it."""
+    inv = invoices.get(db, invoice_id)
+    s = shipments.get_shipment(db, inv["shipment_id"])
     t = s["totals"]
-    lines = [[desc, amount] for desc, amount in _charge_lines(s)] or [["(no charges yet)", ""]]
     payments = [f"{p['created_at'][:10]}  {'REVERSED ' if p['entry_type'] == 'reversal' else ''}{format_money(p['amount_minor'], p['currency'])}  {reference.payment_label(db, p['method'])}  {p['receipt_no'] or ''}"
                 for p in s["payments"]]
     r = s["recipient"]
-    page = {**_common(db, staff_name), "shipment_ref": s["ref"], "bill_to": [s["customer_name"] or s["sender"].get("name", ""), s["customer_phone"] or ""],
+    page = {**_common(db, staff_name), "invoice_no": inv["invoice_no"], "issued_on": inv["issued_at"][:10], "shipment_ref": s["ref"],
+            "bill_to": [inv["bill_to"].get("name", ""), inv["bill_to"].get("phone", "")],
             "route_lines": [f"To: {r.get('name', '')}", ", ".join(x for x in (r.get("city", ""), r.get("country", "")) if x), f"Carrier: {s['carrier'] or '-'}  Tracking: {s['tracking_no'] or '-'}"],
-            "lines": lines, "total": format_money(t["billed_minor"], t["currency"]), "paid": format_money(t["paid_minor"], t["currency"]),
-            "balance": format_money(t["balance_minor"], t["currency"]), "payments": payments}
-    return _snapshot("invoice", [page], f"Invoice {s['ref']}", s["ref"], shipment_id)
+            "lines": [[desc, format_money(amount, inv["currency"])] for desc, amount in inv["lines"]], "total": format_money(inv["total_minor"], inv["currency"]),
+            "paid": format_money(t["paid_minor"], t["currency"]), "balance": format_money(t["balance_minor"], t["currency"]), "payments": payments,
+            "voided": inv["status"] == "voided", "void_reason": inv["void_reason"]}
+    return _snapshot("invoice", [page], f"Invoice {inv['invoice_no']}", inv["invoice_no"], invoice_id)
 
 
 # ---- receipt ------------------------------------------------------------------------------------------------------------

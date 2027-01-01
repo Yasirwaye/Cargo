@@ -11,7 +11,7 @@ from pathlib import Path
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton
 
 from app_context import AppContext
-from database.queries import customers, manifests, payments, shipments
+from database.queries import customers, invoices, manifests, payments, shipments
 from printing import service
 from sync.cycle import run_cycle
 from tests.cloud_fixture import URL, WORK, Cloud, admin_call
@@ -88,7 +88,7 @@ class PrintScreens(unittest.TestCase):
         self.assertTrue(again.submit())
         self.assertEqual((again.result["kind"], again.result["pages"]), ("reprint", 1))
         # a printer that does not exist: the attempt fails, is kept, and can be retried
-        broken = PrintDialog(ctx, window.user, "invoice", sid)
+        broken = PrintDialog(ctx, window.user, "invoice", invoices.issue(ctx.db, window.user["id"], sid, year=ctx.year())["id"])
         broken.printer.addItem("Ghost printer", "Ghost printer")
         broken.printer.setCurrentIndex(broken.printer.count() - 1)
         self.assertFalse(broken.submit())

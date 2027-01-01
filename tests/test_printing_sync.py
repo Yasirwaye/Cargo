@@ -10,7 +10,7 @@ from pathlib import Path
 
 from PySide6.QtWidgets import QApplication
 
-from database.queries import shipments
+from database.queries import invoices, shipments
 from printing import service
 from tests import test_phase2b as p2
 
@@ -55,7 +55,7 @@ class PrintSync(p2.Base):
 
     def test_any_role_can_print_but_a_switched_off_user_cannot(self):
         a = self.ready()
-        sid = self.shipment(a, carrier=p2.unique())
+        sid = invoices.issue(a.db, "u-counter", self.shipment(a, carrier=p2.unique()), year=2026)["id"]
         for key in ("u-wh", "u-acc", "u-mgr"):
             result = service.print_document(a.db, self.user(a, key), "invoice", sid, pdf_path=str(Path(tempfile.mkdtemp()) / "i.pdf"), reason="again")
             self.assertEqual(result["status"], "sent")

@@ -16,6 +16,7 @@ def queue_all(db, user_id: str) -> int:
     """Queue one `row.restore` change per row held on this computer (parents before children). Returns how many."""
     count = 0
     with db.get_db(write=True) as conn:
+        conn.execute("UPDATE attachment_files SET uploaded = 0 WHERE uploaded = 1")          # a restored server has no file bytes: send them all again
         conn.execute("INSERT OR REPLACE INTO sync_state (key, value) SELECT 'server_restore_handled', COALESCE(MAX(value), '') FROM sync_state WHERE key = 'server_restored_at'")
         already = {json.loads(r["payload"])["data"]["row"]["id"] for r in conn.execute("SELECT payload FROM outbox WHERE state = 'pending'") if json.loads(r["payload"])["op"] == "row.restore"}
         for table in RULES["synced_tables"]:

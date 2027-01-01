@@ -8,7 +8,7 @@ from ui.styles.theme_engine import show_error, show_info
 from ui.tabs.common import STATUS_NAMES, clear_layout, fill_table, make_table, selected_id, when
 from ui.widgets import button, colour, label, page_layout, panel, row
 
-STEP_NAMES = {"CREATED": "Registered", "DELIVERY_CONFIRMED": "Delivery confirmed", "ON_MANIFEST": "Put on manifest", "OFF_MANIFEST": "Taken off manifest", "HANDOVER": "Handed over to the carrier"}
+STEP_NAMES = {"CREATED": "Registered", "DELIVERY_CONFIRMED": "Delivery confirmed", "ON_MANIFEST": "Put on manifest", "OFF_MANIFEST": "Taken off manifest", "HANDOVER": "Handed over to the carrier", "PHOTO": "Delivery photo attached", "FILE": "File attached"}
 
 
 class OperationsTab(QWidget):

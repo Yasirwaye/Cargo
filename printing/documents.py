@@ -174,7 +174,10 @@ def draw_receipt(s: Sheet, d: dict) -> None:
 
 # ---- invoice ---------------------------------------------------------------------------------------------------------------
 def draw_invoice(s: Sheet, d: dict) -> None:
-    y = a4_head(s, d, "Invoice", d["shipment_ref"], "INVOICE")
+    y = a4_head(s, d, "Invoice", d["invoice_no"], f"Issued {d['issued_on']}    for {d['shipment_ref'][-14:]}")
+    if d.get("voided"):
+        s.stamp("VOIDED", 112, 25, 40, 6.5)
+        s.text(LEFT, 268, 180, 5, "THIS INVOICE WAS VOIDED: " + d["void_reason"], 3.4, True)
     s.text(LEFT, y, 83, 5, "BILL TO", 3.3, True)
     for n, line in enumerate(d["bill_to"][:3]):
         s.text(LEFT, y + 5.5 + 5.2 * n, 83, 5.2, line, 3.9, bold=(n == 0))
@@ -185,8 +188,8 @@ def draw_invoice(s: Sheet, d: dict) -> None:
     y = s.table(LEFT, y, [("DESCRIPTION", 120, "left"), ("AMOUNT", 60, "right")], d["lines"][:18], row_h=6.6, size=3.8)
     y += 4
     money_line(s, 105, y, "Total", d["total"], 90, True)
-    money_line(s, 105, y + 6.5, "Paid", d["paid"], 90)
-    money_line(s, 105, y + 13, "Balance due", d["balance"], 90, True)
+    money_line(s, 105, y + 6.5, "Paid to date", d["paid"], 90)
+    money_line(s, 105, y + 13, "Balance on the day of printing", d["balance"], 90, True)
     if d["payments"]:
         s.text(LEFT, y, 85, 5.5, "PAYMENTS RECEIVED", 3.3, True)
         for n, line in enumerate(d["payments"][:8]):

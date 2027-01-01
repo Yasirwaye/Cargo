@@ -15,7 +15,7 @@ Check: each person passes UAT steps 1 to 13 alone.
 ## Session 2: manager and accountant (about 2 hours)
 1. (15 min) Balances, payments and reversals; KES and USD are never added; the exchange rate each morning.
 2. (20 min) Day closing: count, differences, approval, rejection and recount; the cash reconciliation report.
-3. (20 min) Reports: the six reports and CSV export; reading the numbers.
+3. (20 min) Reports: the seven reports and CSV export; reading the numbers.
 4. (20 min) Review centre: conflicts and flagged steps; unlocking a handed-over shipment.
 5. (25 min) Management: staff and roles, lists, company details, printers and test pages, backups and restore, the activity log, phone viewers.
 6. (20 min) Problems: a failing computer (save unsent changes), a lost computer (switch off), a forgotten PIN (ask the supplier), locked for non-payment (what it looks like, that data is safe).

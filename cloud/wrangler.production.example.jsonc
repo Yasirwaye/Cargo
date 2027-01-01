@@ -3,7 +3,8 @@
   "name": "labuuh-cargo-prod",
   "main": "src/index.js",
   "compatibility_date": "2026-12-01",
-  "routes": [{ "pattern": "cargo.example.com", "custom_domain": true }],
+  // For now the Worker is reached at its free workers.dev address, so there is no "routes" line. When you have your own domain, add it in the Cloudflare dashboard
+  // (Workers > your Worker > Settings > Domains and routes); the workers.dev address keeps working, so no computer has to be enrolled again.
   "d1_databases": [
     { "binding": "DB", "database_name": "labuuh-cargo-prod", "database_id": "PUT-THE-DATABASE-ID-HERE", "migrations_dir": "migrations" }
   ],

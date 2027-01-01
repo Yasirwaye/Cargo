@@ -48,6 +48,23 @@ class HandoverDialog(_Dialog):
         manifests.dispatch(self.ctx.db, self.user["id"], self.manifest["id"], self.who.text(), self.ref.text(), int(text))
 
 
+class VoidInvoiceDialog(_Dialog):
+    def __init__(self, ctx, user, invoice: dict, parent=None):
+        super().__init__(f"Void invoice {invoice['invoice_no']}", parent)
+        self.ctx, self.user, self.invoice = ctx, user, invoice
+        from ui.widgets import label
+        self.layout_.addWidget(label("The invoice stays on record marked VOIDED and its number is never used again. Voiding it does not change what the customer owes: that comes from the charges and payments. "
+                                     "After voiding you can issue a new invoice.", "caption"))
+        self.reason = QLineEdit()
+        self.reason.setPlaceholderText("Why is it being voided? (required)")
+        self.layout_.addWidget(self.reason)
+        self.finish("Void this invoice", "secondary")
+
+    def run(self) -> None:
+        from database.queries import invoices
+        invoices.void(self.ctx.db, self.user["id"], self.invoice["id"], self.reason.text())
+
+
 class UnlockDialog(_Dialog):
     def __init__(self, ctx, user, shipment: dict, parent=None):
         super().__init__(f"Unlock {shipment['ref']}", parent)
