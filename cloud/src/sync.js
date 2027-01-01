@@ -61,7 +61,8 @@ function mergeFields(env, dev, m, tbl, current, data, base) {
 async function loadContext(env, dev, list) {
   const ids = (pick) => [...new Set(list.map(pick).flat().filter(Boolean))];
   const mutationIds = ids((m) => m.mutation_id);
-  const userIds = ids((m) => [m.user_id, m.op === "user.upsert" || m.op === "user.set_pin" ? m.id : null]);
+  const userIds = ids((m) => [m.user_id, ["user.upsert", "user.set_pin", "user.register"].includes(m.op) ? m.id : null]);
+  const emails = ids((m) => (["user.upsert", "user.register"].includes(m.op) && m.data?.email ? String(m.data.email).trim().toLowerCase() : null));
   const customerIds = ids((m) => (m.op === "customer.upsert" ? m.id : null));
   const shipmentIds = ids((m) => (["shipment.update", "shipment.lock"].includes(m.op) ? m.id
     : ["package.upsert", "charge.add", "payment.add", "event.add", "review.resolve", "manifest.add", "manifest.remove", "delivery.confirm", "invoice.issue", "attachment.add"].includes(m.op) ? m.data?.shipment_id
@@ -76,7 +77,7 @@ async function loadContext(env, dev, list) {
   const invoiceNos = ids((m) => (m.op === "invoice.issue" ? m.data?.invoice_no : null));
   const attachmentIds = ids((m) => (m.op === "attachment.add" ? m.id : null));
   const branchOps = list.some((m) => m.op === "branch.update");
-  const ownerCheck = list.some((m) => m.op === "user.upsert");
+  const ownerCheck = list.some((m) => m.op === "user.upsert" || m.op === "user.register");
   const closingIds = ids((m) => (m.op === "day.approve" ? m.id : null));
   const refItemKeys = ids((m) => (m.op === "reference.upsert" ? `${m.data?.list_name}/${String(m.data?.code ?? "").trim()}` : null));
   const packageIds = ids((m) => (m.op === "package.upsert" ? m.id : null));
@@ -88,7 +89,7 @@ async function loadContext(env, dev, list) {
   const entityAsks = list.filter((m) => m.op === "review.resolve" && ENTITY_TABLES.includes(m.data?.entity_table) && m.data?.entity_id)
     .map((m) => [m.data.entity_table, m.data.entity_id]);
   const entityQueries = entityAsks.map(([table, id]) => env.DB.prepare(`SELECT * FROM ${table} WHERE id = ? AND tenant_id = ? AND branch_id = ?`).bind(id, t, b));
-  const [seen, users, customers, shipments, packages, blocks, recentPayments, reversed, reviews, manifestRows, itemRows, refRows, closingRows, branchRows, ownerRows, recoveryRows, invoiceRows, fileRows, attachmentCountRows, billedRows, ...rest] = await env.DB.batch([
+  const [seen, users, customers, shipments, packages, blocks, recentPayments, reversed, reviews, manifestRows, itemRows, refRows, closingRows, branchRows, ownerRows, recoveryRows, invoiceRows, fileRows, attachmentCountRows, billedRows, emailRows, ...rest] = await env.DB.batch([
     mutationIds.length ? env.DB.prepare(`SELECT mutation_id, result FROM mutations WHERE mutation_id IN (${placeholders(mutationIds.length)})`).bind(...mutationIds) : none,
     userIds.length ? env.DB.prepare(`SELECT * FROM users WHERE tenant_id = ? AND id IN (${placeholders(userIds.length)})`).bind(t, ...userIds) : none,
     customerIds.length ? env.DB.prepare(`SELECT * FROM customers WHERE tenant_id = ? AND branch_id = ? AND id IN (${placeholders(customerIds.length)})`).bind(t, b, ...customerIds) : none,
@@ -111,13 +112,14 @@ async function loadContext(env, dev, list) {
     closeDates.length + closingIds.length ? env.DB.prepare(`SELECT * FROM day_closings WHERE tenant_id = ? AND branch_id = ? AND (business_date IN (${placeholders(closeDates.length || 1)}) OR id IN (${placeholders(closingIds.length || 1)}))`)
       .bind(t, dev.branch_id, ...(closeDates.length ? closeDates : ["-"]), ...(closingIds.length ? closingIds : ["-"])) : none,
     branchOps ? env.DB.prepare("SELECT * FROM branches WHERE tenant_id = ? AND id = ?").bind(t, dev.branch_id) : none,
-    ownerCheck ? env.DB.prepare("SELECT count(*) AS n FROM users WHERE tenant_id = ? AND role = 'owner' AND status = 'active'").bind(t) : none,
+    ownerCheck ? env.DB.prepare("SELECT count(*) AS n, COALESCE(SUM(CASE WHEN email <> '' AND pin_hash <> '' THEN 1 ELSE 0 END), 0) AS n_login FROM users WHERE tenant_id = ? AND role = 'owner' AND status = 'active'").bind(t) : none,
     restoreTables.length ? env.DB.prepare("SELECT key, value FROM platform_settings WHERE key = 'reseed_until'") : none,
     invoiceIds.length + shipmentIds.length + invoiceNos.length ? env.DB.prepare(`SELECT * FROM invoices WHERE tenant_id = ? AND (id IN (${placeholders(invoiceIds.length || 1)}) OR shipment_id IN (${placeholders(shipmentIds.length || 1)}) OR invoice_no IN (${placeholders(invoiceNos.length || 1)}))`)
       .bind(t, ...(invoiceIds.length ? invoiceIds : ["-"]), ...(shipmentIds.length ? shipmentIds : ["-"]), ...(invoiceNos.length ? invoiceNos : ["-"])) : none,
     attachmentIds.length ? env.DB.prepare(`SELECT id, length(data) AS n, mime, sha256 FROM attachment_files WHERE tenant_id = ? AND branch_id = ? AND id IN (${placeholders(attachmentIds.length)})`).bind(t, b, ...attachmentIds) : none,
     attachmentIds.length ? env.DB.prepare(`SELECT shipment_id, count(*) AS n FROM attachments WHERE tenant_id = ? AND shipment_id IN (${placeholders(shipmentIds.length || 1)}) GROUP BY shipment_id`).bind(t, ...(shipmentIds.length ? shipmentIds : ["-"])) : none,
     invoiceNos.length ? env.DB.prepare(`SELECT shipment_id, SUM(amount_minor) AS billed FROM shipment_charges WHERE tenant_id = ? AND branch_id = ? AND shipment_id IN (${placeholders(shipmentIds.length || 1)}) GROUP BY shipment_id`).bind(t, b, ...(shipmentIds.length ? shipmentIds : ["-"])) : none,
+    emails.length ? env.DB.prepare(`SELECT id, lower(email) AS email FROM users WHERE tenant_id = ? AND lower(email) IN (${placeholders(emails.length)})`).bind(t, ...emails) : none,
     ...entityQueries,
     ...closeDates.map((date) => expectedCashQuery(env, dev, date)),
     ...restoreTables.map((tb) => env.DB.prepare(`SELECT name FROM pragma_table_info('${tb}')`)),
@@ -154,6 +156,8 @@ async function loadContext(env, dev, list) {
     recovery: { reseed_open: Boolean(reseedUntil && reseedUntil > nowIso()) },
     tableColumns: new Map(restoreTables.map((tb, i) => [tb, columnRows[i].results.map((r) => r.name)])),
     owners: ownerRows.results[0]?.n ?? 0,
+    loginOwners: ownerRows.results[0]?.n_login ?? 0,
+    emails: new Map(emailRows.results.map((r) => [r.email, r.id])),
     expected,
     refItems: new Map(refRows.results.map((r) => [r.id, r])),
     refKeys: new Map(refRows.results.map((r) => [`${r.list_name}/${r.code}`, r])),
@@ -752,8 +756,31 @@ const planners = {
     return done(guardedUpdate(env, dev, "users", target, changes));
   },
 
+  // A person creating their own account on the login page. The server decides: the first owner of a company is active at once; everybody else waits for approval and can
+  // never give themselves a role that works before an owner or manager switches them on.
+  "user.register"(env, dev, m, ctx) {
+    const d = m.data || {};
+    const email = String(d.email ?? "").trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) || email.length > 120) return reject("That email address does not look right.");
+    if (ctx.emails.has(email) && ctx.emails.get(email) !== m.id) return reject("There is already an account with that email address.");
+    if (ctx.users.has(m.id)) return reject("That account already exists.");
+    const name = String(d.name ?? "").trim();
+    if (!name || name.length > 80) return reject("A user needs a name.");
+    if (!["owner", "manager", "counter", "warehouse", "accountant"].includes(d.role)) return reject("Unknown role.");
+    if (typeof d.pin_hash !== "string" || !/^[0-9a-f]{32}\$[0-9a-f]{64}$/.test(d.pin_hash)) return reject("That password is not valid.");
+    const first = ctx.loginOwners === 0;          // nobody can sign in as an owner yet (an owner an administrator made without an email does not count): this person is the first
+    const row = { id: m.id, tenant_id: dev.tenant_id, branch_id: dev.branch_id, name, role: first ? "owner" : d.role, pin_hash: d.pin_hash, must_change_pin: 0, status: first ? "active" : "disabled",
+      email, approval: first ? "approved" : "pending", created_at: nowIso(), row_rev: 1 };
+    ctx.users.set(row.id, row);
+    ctx.emails.set(email, row.id);
+    if (first) { ctx.owners += 1; ctx.loginOwners += 1; }
+    return done(insertRow(env, dev, "users", row));
+  },
+
   "user.upsert"(env, dev, m, ctx, actor) {
     const d = m.data || {};
+    const email = d.email === undefined ? "" : String(d.email).trim().toLowerCase();
+    if (email && ctx.emails.has(email) && ctx.emails.get(email) !== m.id) return reject("There is already an account with that email address.");
     const current = ctx.users.get(m.id);
     if (d.role === "owner" && actor.role !== "owner") return reject("Only an owner can make an owner.");
     if (current && m.id === actor.id && (("role" in d && d.role !== current.role) || ("status" in d && d.status !== current.status))) return reject("You cannot change your own role or switch yourself off.");
@@ -763,11 +790,12 @@ const planners = {
     }
     if (current && current.role === "owner" && actor.role !== "owner") return reject("Only an owner can change an owner.");
     const fields = {};
-    for (const f of ["name", "role", "status", "pin_hash", "must_change_pin"]) if (f in d) fields[f] = d[f];
+    for (const f of ["name", "role", "status", "pin_hash", "must_change_pin", "email", "approval"]) if (f in d) fields[f] = f === "email" ? email : d[f];
+    if (fields.approval && !["approved", "pending"].includes(fields.approval)) return reject("Unknown approval state.");
     if (fields.role && !["owner", "manager", "counter", "warehouse", "accountant"].includes(fields.role)) return reject("Unknown role.");
     if (!current) {
       if (!fields.name || !fields.role) return reject("A user needs a name and a role.");
-      const row = { id: m.id, tenant_id: dev.tenant_id, branch_id: dev.branch_id, name: "", role: "counter", pin_hash: "", must_change_pin: 0, status: "active", created_at: nowIso(), row_rev: 1, ...fields };
+      const row = { id: m.id, tenant_id: dev.tenant_id, branch_id: dev.branch_id, name: "", role: "counter", pin_hash: "", must_change_pin: 0, status: "active", email: "", approval: "approved", created_at: nowIso(), row_rev: 1, ...fields };
       ctx.users.set(row.id, row);
       return done(insertRow(env, dev, "users", row));
     }
@@ -785,6 +813,7 @@ function plan(env, dev, m, ctx) {
   const allowedRoles = rules.op_roles[m.op];
   if (!allowedRoles) return reject(`Unknown operation ${m.op}.`);
   if (!["print.record", "row.restore"].includes(m.op) && Object.values(m.data || {}).some((v) => typeof v === "string" && v.length > 5000)) return reject("Some text is far too long to be real.");
+  if (m.op === "user.register") return planners[m.op](env, dev, m, ctx, null);     // a person with no account yet: the computer is enrolled, that is the proof that counts
   const actor = ctx.users.get(m.user_id);
   if (!actor || actor.tenant_id !== dev.tenant_id || actor.status !== "active") return reject("Unknown or switched-off user.");
   if (actor.branch_id !== dev.branch_id) return reject("This person works at another branch.");

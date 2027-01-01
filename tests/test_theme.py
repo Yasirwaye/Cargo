@@ -46,11 +46,11 @@ class ThemeTests(unittest.TestCase):
 
     def test_each_theme_paints_every_page_with_its_own_colours_and_the_switch_is_remembered(self):
         window = self.window()
-        self.assertEqual(window.theme_button.text().strip(), "White theme")                      # it offers what it would switch to
+        self.assertEqual(window.theme_button.text(), "White theme")                      # it offers what it would switch to
         dark = window.grab().toImage()
         self.assertLess(brightness(dark), 60)
         window.toggle_theme()
-        self.assertEqual((Palette.name, window.theme_button.text().strip(), self.ctx.db.get_setting("theme")), ("light", "Dark theme", "light"))
+        self.assertEqual((Palette.name, window.theme_button.text(), self.ctx.db.get_setting("theme")), ("light", "Dark theme", "light"))
         for tab in window.pages.values():
             window.tabs.setCurrentWidget(tab)
             tab.refresh() if hasattr(tab, "refresh") else None
@@ -84,12 +84,10 @@ class ThemeTests(unittest.TestCase):
         self.assertTrue(page.pay_now.isChecked() and page.booked.isChecked())
         self.assertEqual((page.category.currentText(), page.carrier.currentText() if not page.booked.isChecked() else "x"), ("", "x"), "goods start unchosen")
         page.add_package()
-        self.assertEqual(page.packages.rowCount(), 2)
-        self.assertEqual(page.packages.cellWidget(0, 0).suffix(), " kg")
-        self.assertEqual(page.packages.cellWidget(0, 1).suffix(), " cm")
-        self.assertEqual(page.packages.maximumHeight(), page.packages.minimumHeight())
+        self.assertEqual(len(page.editors), 2)
+        self.assertEqual((page.editors[0].weight.suffix(), page.editors[0].length.suffix()), (" kg", " cm"))
         labels = [w.text() for w in page.findChildren(type(page.chosen))]
-        for step in ("Who is sending it?", "Where is it going?", "Packages", "What is inside?", "Price", "Payment"):
+        for step in ("Ship from", "Ship to", "Packaging", "What is inside?", "Price", "Payment"):
             self.assertIn(step, labels)
         window.grab().save(str(__import__("pathlib").Path(__file__).parent / "_work" / "screens" / "new_shipment_white.png"))
 

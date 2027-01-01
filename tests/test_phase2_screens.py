@@ -59,16 +59,17 @@ class Phase2Screens(unittest.TestCase):
     def fill_form(self, page, **over):
         v = {"name": "Ali Mohamed", "phone": "0700 111 222", "rname": "Amina Hassan", "country": "Somalia", "city": "Mogadishu", "weight": 2.5, "freight": "1500", "pay": "1000"}
         v.update(over)
-        page.new_name.setText(v["name"])
-        page.new_phone.setText(v["phone"])
-        page.r_name.setText(v["rname"])
-        page.r_phone.setText("+252 61 000 0000")
-        page.r_address.setText("Hodan district")
-        page.r_city.setText(v["city"])
-        page.r_country.setCurrentText(v["country"])
-        for column, value in enumerate((v["weight"], 40, 30, 25)):
-            page.packages.cellWidget(0, column).setValue(value)
-        page.packages.cellWidget(0, 4).setText("Clothes")
+        page.sender.name.setText(v["name"])
+        page.sender.phone.setText(v["phone"])
+        page.recipient.name.setText(v["rname"])
+        page.recipient.phone.setText("+252 61 000 0000")
+        page.recipient.street.setText("Hodan district")
+        page.recipient.city.setText(v["city"])
+        page.recipient.country.setCurrentText(v["country"])
+        first = page.editors[0]
+        for spin, value in zip((first.weight, first.length, first.width, first.height), (v["weight"], 40, 30, 25)):
+            spin.setValue(value)
+        first.description.setText("Clothes")
         page.category.setCurrentText("Clothing and textiles")
         page.charges["freight"].setText(v["freight"])
         page.pay_amount.setText(v["pay"])
@@ -94,7 +95,7 @@ class Phase2Screens(unittest.TestCase):
         self.assertIn("Receipt RCT-NBO-", message)
         s = shipments.get_shipment(window.ctx.db, page.last_saved["id"])
         self.assertEqual((s["totals"]["billed_minor"], s["totals"]["paid_minor"], s["sender"]["name"], s["recipient"]["country"]), (150000, 100000, "Ali Mohamed", "Somalia"))
-        self.assertEqual(page.new_name.text(), "", "the form is cleared, ready for the next customer")
+        self.assertEqual(page.sender.name.text(), "", "the form is cleared, ready for the next customer")
         self.assertEqual(page.currency.currentText(), "KES")
 
     def test_a_dollar_shipment_paid_in_shillings_asks_for_the_rate(self):
@@ -115,7 +116,7 @@ class Phase2Screens(unittest.TestCase):
         window = self.window("counter")
         page = window.pages["new_shipment"]
         existing = customers.create_customer(window.ctx.db, self.ids["counter"], "Faith Wanjiru", "0711 222 333")
-        page.new_phone.setText("+254 711 222 333")
+        page.sender.phone.setText("+254 711 222 333")
         self.assertIn("Faith Wanjiru", page.duplicate.text())
         page.search.setText("Faith")
         self.assertEqual(page.matches.count(), 1)

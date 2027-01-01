@@ -27,7 +27,7 @@ def check(config: dict) -> list:
     if not config.get("branch", {}).get("code") or not config.get("branch", {}).get("name"):
         problems.append("branch.code and branch.name are needed")
     staff = config.get("staff", [])
-    if not any(s.get("role") == "owner" for s in staff):
+    if staff and not any(s.get("role") == "owner" for s in staff):
         problems.append("at least one staff member must be the owner")
     names = [s.get("name", "").strip().lower() for s in staff]
     if len(set(names)) != len(names) or "" in names:
@@ -59,7 +59,7 @@ def main(argv=None) -> int:
     if problems:
         print("The file has problems:\n  " + "\n  ".join(problems))
         return 1
-    company, branch, staff = config["company"], config["branch"], config["staff"]
+    company, branch, staff = config["company"], config["branch"], config.get("staff", [])
     days, computers = int(config.get("trial_days", 90)), int(config.get("computers", 2))
     ends = (date.today() + timedelta(days=days)).isoformat()
     print(f"Company {company['name']} ({company['id']}), branch {branch['code']} {branch['name']}, {len(staff)} staff, {computers} computer(s), trial until {ends}")
@@ -71,13 +71,25 @@ def main(argv=None) -> int:
     call(args.server, "POST", "tenants", {"id": company["id"], "name": company["name"], "reference_prefix": company.get("reference_prefix", "LBC"),
                                           "max_active_branches": 1, "max_devices_per_branch": int(config.get("max_computers_per_branch", max(computers + 2, 4)))})
     branch_id = call(args.server, "POST", "branches", {"tenant_id": company["id"], "code": branch["code"], "name": branch["name"]})["branch_id"]
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    from licensing.accounts import make_pin_hash, temporary_password
+    given = []
     for s in staff:
-        call(args.server, "POST", "users", {"tenant_id": company["id"], "branch_id": branch_id, "name": s["name"], "role": s["role"]})
+        body = {"tenant_id": company["id"], "branch_id": branch_id, "name": s["name"], "role": s["role"]}
+        if s.get("email"):                                           # with an email the person can sign in: a temporary password is made, shown ONCE, and must be changed at first sign-in
+            password = temporary_password()
+            body.update(email=s["email"], pin_hash=make_pin_hash(password))
+            given.append((s["email"], password))
+        call(args.server, "POST", "users", body)
     codes = [call(args.server, "POST", "enrolment-codes", {"tenant_id": company["id"], "branch_id": branch_id, "label": f"Computer {n}", "licence_expires_at": ends})["code"] for n in range(1, computers + 1)]
     print("\nDone. One-time enrolment codes (shown ONCE; each is used by one computer, valid 7 days):")
     for n, code in enumerate(codes, 1):
         print(f"  Computer {n}: {code}")
-    print("\nEach person chooses their own PIN the first time they sign in. Next: docs/INSTALLATION-GUIDE.md")
+    if given:
+        print("\nTemporary passwords (shown ONCE; each person must change theirs at first sign-in):")
+        for email, password in given:
+            print(f"  {email:<36} {password}")
+    print("\nNo staff listed? The first person to press 'Create an account' on the login page becomes the owner. Next: docs/INSTALLATION-GUIDE.md")
     return 0
 
 

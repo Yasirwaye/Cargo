@@ -27,12 +27,15 @@ class StaffDialog(_Dialog):
                 self.role.addItem(name, key)
         self.name = QLineEdit()
         self.name.setPlaceholderText("Name of the new person")
+        self.email = QLineEdit()
+        self.email.setPlaceholderText("Their email address (they sign in with it)")
         self.layout_.addWidget(self.table)
         self.layout_.addLayout(row(button("Change role to the one chosen below", self.change_role, "quiet"), button("Switch off / on", self.toggle, "quiet"),
-                                   button("Give temporary PIN", self.temp_pin, "quiet"), 1))
+                                   button("Give temporary password", self.temp_pin, "quiet"), 1))
         self.layout_.addWidget(self.name)
+        self.layout_.addWidget(self.email)
         self.layout_.addLayout(row(self.role, button("Add this person", self.add, "secondary")))
-        self.layout_.addWidget(label("People are switched off, never deleted, so the records they made stay. A new person gets a temporary PIN to choose their own at first sign-in.", "caption"))
+        self.layout_.addWidget(label("People are switched off, never deleted, so the records they made stay. A new person gets a temporary password to choose their own at first sign-in.", "caption"))
         self.layout_.addWidget(self.message)
         self.layout_.addLayout(row(button("Done", self.accept, "primary")))
         self.show_staff()
@@ -60,16 +63,20 @@ class StaffDialog(_Dialog):
 
     def add(self) -> None:
         name = self.name.text()
+        if not self.email.text().strip():
+            self.message.setText("Type their email address: they sign in with it.")
+            return
         try:
-            uid = staff.add_staff(self.ctx.db, self.user["id"], name, self.role.currentData())
-            pin = self.ctx.accounts.reset_for(self.user["id"], uid)
+            uid = staff.add_staff(self.ctx.db, self.user["id"], name, self.role.currentData(), self.email.text())
+            password = self.ctx.accounts.reset_password_for(self.user["id"], uid)
         except (ValueError, NotAllowed) as error:
             self.message.setText(str(error))
             return
         self.name.clear()
+        self.email.clear()
         self.message.setText("")
         self.show_staff()
-        show_info(self, "Person added", f"Temporary PIN for {' '.join(name.split())}: {pin}\n\nTell them privately. They choose their own PIN the first time they sign in.")
+        show_info(self, "Person added", f"Temporary password for {' '.join(name.split())}: {password}\n\nTell them privately. They choose their own password the first time they sign in.")
 
     def change_role(self) -> None:
         person = self._selected()
@@ -86,11 +93,11 @@ class StaffDialog(_Dialog):
         if not person:
             return
         try:
-            pin = self.ctx.accounts.reset_for(self.user["id"], person["id"])
+            password = self.ctx.accounts.reset_password_for(self.user["id"], person["id"])
         except (ValueError, NotAllowed) as error:
             self.message.setText(str(error))
             return
-        show_info(self, "Temporary PIN", f"The temporary PIN for {person['name']} is {pin}.\n\nTell them privately.")
+        show_info(self, "Temporary password", f"The temporary password for {person['name']} is {password}.\n\nTell them privately.")
 
 
 class ViewersDialog(_Dialog):

@@ -73,7 +73,7 @@ def create_shipment(db, actor_id: str, customer_id: str, recipient: dict, packag
         number = numbers.take(conn, "shipment", year)
         ref = numbers.format_reference(db.get_setting("reference_prefix"), db.get_setting("branch_code"), year, number)
         sender = json.dumps({"name": customer["name"], "phone": customer["phone"] or "", "residence": customer["residence"]})
-        recipient_json = json.dumps({k: (recipient.get(k) or "").strip() for k in ("name", "phone", "address", "city", "country")})
+        recipient_json = json.dumps({k: (recipient.get(k) or "").strip() for k in ("name", "company", "email", "phone", "address", "apartment", "city", "state", "zip", "country", "residential")})
         common = {"tenant_id": db.get_setting("tenant_id"), "branch_id": db.get_setting("branch_id")}
         data = {"ref": ref, "customer_id": customer_id, "sender_snapshot": sender, "recipient_snapshot": recipient_json, "destination_country": recipient["country"].strip(),
                 "contents_category": contents_category, "declared_value_minor": declared_value_minor, "currency": currency, "notes": notes}

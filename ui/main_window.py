@@ -14,7 +14,7 @@ from sync.cycle import CycleResult, describe
 from sync.engine import RULES
 from ui.lock_notice import LockNotice
 from ui.styles.theme_engine import Palette, apply_theme, show_error, show_info
-from ui.nav import NavStack, Sidebar
+from ui.nav import TabWidget
 from ui.tabs.balances_tab import BalancesTab
 from ui.tabs.company_tab import CompanyTab
 from ui.tabs.home_tab import HomeTab
@@ -51,42 +51,37 @@ class MainWindow(QMainWindow):
         self.setMinimumSize(1024, 680)
         central = QWidget()
         self.setCentralWidget(central)
-        outer = QHBoxLayout(central)
-        outer.setContentsMargins(0, 0, 0, 0)
-        outer.setSpacing(0)
-        self.tabs = NavStack()
-        self.sidebar = Sidebar(self.tabs, ctx.tenant_name or "Labuuh Cargo", ctx.branch_name or "", self.toggle_theme, self.sign_out)
-        self.theme_button, self.sign_out_button = self.sidebar.theme_button, self.sidebar.sign_out_button
-        outer.addWidget(self.sidebar)
-        content = QWidget()
-        layout = QVBoxLayout(content)
-        layout.setContentsMargins(22, 12, 22, 0)
-        layout.setSpacing(6)
-        outer.addWidget(content, 1)
+        layout = QVBoxLayout(central)
+        layout.setContentsMargins(6, 4, 6, 0)
+        layout.setSpacing(2)
 
         header = QHBoxLayout()
-        header.setContentsMargins(0, 0, 0, 4)
-        header.setSpacing(14)
-        self.title_label = label("", "pageTitle")
+        header.setContentsMargins(10, 6, 10, 4)
+        header.setSpacing(16)
+        self.title_label = label(f"{ctx.tenant_name}  -  {ctx.branch_name}", "shop")
         self.user_label = label("", "caption")
-        self.user_label.hide()
         self.clock_label = label("", "caption")
         self.sync_text = QLabel("Not synced yet")
         self.licence_label = QLabel("")
         self.refused_label = QLabel("")
         header.addWidget(self.title_label)
         header.addStretch()
-        for widget in (self.refused_label, self.licence_label, self.sync_text, self.clock_label):
+        for widget in (self.user_label, self.clock_label, self.sync_text, self.refused_label, self.licence_label):
             header.addWidget(widget)
+        self.theme_button = button("", self.toggle_theme, "quiet")
+        self.theme_button.setToolTip("Switch between the white and the dark look. Remembered on this computer.")
+        header.addWidget(self.theme_button)
+        self.sign_out_button = button("Sign out", self.sign_out, "quiet")
+        header.addWidget(self.sign_out_button)
         layout.addLayout(header)
 
         self.banner = QLabel("")
         self.banner.setWordWrap(True)
         self.banner.hide()
         layout.addWidget(self.banner)
-        layout.addWidget(self.tabs, 1)
-        self.content = content
-        self.lock = LockNotice(ctx.machine_id, content)
+        self.tabs = TabWidget()
+        layout.addWidget(self.tabs)
+        self.lock = LockNotice(ctx.machine_id, central)
         self.lock.check_requested.connect(self.sync_requested.emit)
         self.lock.export_requested.connect(self.export_data)
         self.lock.hide()
@@ -107,7 +102,7 @@ class MainWindow(QMainWindow):
     def set_user(self, user) -> None:
         self.user = user
         self.user_label.setText(f"{user['name']} ({user['role']})" if user else "Not signed in")
-        self.sidebar.set_user(user)
+        self.sign_out_button.setVisible(bool(user))
         self.tabs.clear()
         self.management = None
         self.pages = {}
@@ -131,7 +126,6 @@ class MainWindow(QMainWindow):
 
     def _page_changed(self) -> None:
         remember.touch(self.ctx.db, self.ctx.clock)
-        self.title_label.setText(self.tabs.tabText(self.tabs.currentIndex()) if self.tabs.count() else "")
         self._refresh_current()
 
     def go(self, tab_id: str) -> None:
@@ -213,12 +207,10 @@ class MainWindow(QMainWindow):
         self.ctx.db.set_setting("theme", new)
         self._theme_button_text()
         self.refresh_licence()
-        self.sidebar.refresh_icons()
         self._refresh_current()
 
     def _theme_button_text(self) -> None:
-        self.theme_button.setText("  Dark theme" if Palette.name == "light" else "  White theme")
-        self.sidebar.refresh_icons()
+        self.theme_button.setText("Dark theme" if Palette.name == "light" else "White theme")
 
     def server_restore_notice(self) -> None:
         """If the server's database was rebuilt from a backup, say so until a manager has dealt with it (Management > Re-send all my data)."""
@@ -235,7 +227,7 @@ class MainWindow(QMainWindow):
         self.banner.show()
 
     def _place_lock(self) -> None:
-        self.lock.setGeometry(self.tabs.geometry())      # the lock covers the page area only; the sidebar stays
+        self.lock.setGeometry(self.tabs.geometry())
         self.lock.raise_()
 
     def resizeEvent(self, event) -> None:

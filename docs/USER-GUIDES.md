@@ -5,8 +5,14 @@ Everyone: sign in with your own name and PIN. Never share your PIN. Tabs you do 
 ## The look
 The program opens white. The button at the top right (**Dark theme** / **White theme**) switches the look on that computer and remembers it. New Shipment is six short steps in one column; the total and **Save shipment** stay at the bottom.
 
+## Signing in
+Email and password. Forgot it? A manager gives a temporary password on the Staff page. New people press **Create an account** and wait for approval.
+
 ## Finding your way
-The dark-teal bar on the left lists your pages in groups (WORK, MONEY, CONTROL); you only see what your role may use. **Home** shows today in numbers, what needs attention (click a line to go there), the last seven days and buttons for the common jobs. Managers also have **Staff** (add people, change roles, switch off, temporary PIN), **Company** (name and address printed on documents) and **Subscription** (paid until, days left, who to call). The sun/moon button at the bottom switches the white and dark look; Sign out is below it.
+The tabs along the top are your pages; you only see what your role may use. **Home** shows today in numbers, what needs attention (click a line to go there), the last seven days and buttons for the common jobs. Managers also have **Staff** (approve new accounts, add people, change roles, switch off, temporary password), **Company** (name and address printed on documents) and **Subscription** (paid until, days left, who to call). The Dark/White theme button at the top right switches the look.
+
+## New shipment
+Three parts: **Ship from** (name, company, email, phone, street address; click the street to add city, state and zip; the plus adds an apartment/suite line and the minus takes it away), **Ship to** (the same, plus *This is a residential address* and the country), and **Packaging** (a box picture: right-click it to choose a size, or type weight, length, width and height and the box changes size). Then what is inside, price and payment.
 
 ## Counter staff
 - **New Shipment**: pick or type the sender, the recipient, each package's weight and size, charges in KES (or USD), payment if paid now. *Save shipment*. If the customer pays more than is due, the payment screen says how much **change to give back** and in which currency.

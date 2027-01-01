@@ -1,4 +1,4 @@
-"""The Home page numbers and pages, the sidebar, and the two first-run conveniences: a provisioning file that connects the computer by itself, and 'keep me signed in'."""
+"""The Home page numbers and pages, the tabs, and the two first-run conveniences: a provisioning file that connects the computer by itself, and 'keep me signed in'."""
 import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -70,17 +70,14 @@ class HomeTests(unittest.TestCase):
             window.show()
             home = window.pages["home"]
             home.refresh()
-            self.assertEqual(window.title_label.text(), "Home")
             self.assertFalse(window.grab().isNull())
             window.close()
 
-    def test_sidebar_groups_and_switching_pages(self):
+    def test_tabs_along_the_top_and_switching_pages(self):
         window = self.window("owner")
-        self.assertEqual(sorted(window.sidebar.buttons), sorted(i for _, _, i in window.tabs.entries()))
-        self.assertEqual(list(window.sidebar.buttons)[:2], ["home", "new_shipment"])          # Home first, then the WORK group together
+        self.assertEqual(window.tab_titles()[:3], ["Home", "New Shipment", "Shipments"])
         window.go("shipments")
-        self.assertEqual(window.title_label.text(), "Shipments")
-        self.assertTrue(window.sidebar.buttons["shipments"].isChecked())
+        self.assertEqual(window.tabs.tabId(window.tabs.currentIndex()), "shipments")
         self.assertNotIn("staff", self.window("counter").pages)
 
     def test_staff_company_and_subscription_pages(self):
@@ -100,7 +97,7 @@ class HomeTests(unittest.TestCase):
     def test_theme_switch_keeps_the_sidebar(self):
         window = self.window("owner")
         window.toggle_theme()
-        self.assertEqual(window.sidebar.theme_button.text().strip(), "White theme")
+        self.assertEqual(window.theme_button.text(), "White theme")
         self.assertFalse(window.grab().isNull())
 
 

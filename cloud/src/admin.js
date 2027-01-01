@@ -57,9 +57,9 @@ export async function admin(env, request, url) {
     }
     case "POST users": {
       if (!["owner", "manager", "counter", "warehouse", "accountant"].includes(body.role) || !body.name) return json(400, { message: "A user needs a name and a role." });
-      const row = { id: body.id || crypto.randomUUID(), tenant_id: t, branch_id: body.branch_id, name: body.name, role: body.role, pin_hash: "", must_change_pin: 1, status: "active", created_at: nowIso(), row_rev: 1 };
-      await env.DB.batch([env.DB.prepare("INSERT INTO users (id, tenant_id, branch_id, name, role, pin_hash, must_change_pin, status, created_at, row_rev) VALUES (?1,?2,?3,?4,?5,'',1,'active',?6,1)")
-        .bind(row.id, t, row.branch_id, row.name, row.role, row.created_at), insertLog(env, t, row.branch_id, "users", row), audit(env, t, "user.create", { name: row.name, role: row.role })]);
+      const row = { id: body.id || crypto.randomUUID(), tenant_id: t, branch_id: body.branch_id, name: body.name, role: body.role, pin_hash: /^[0-9a-f]{32}\$[0-9a-f]{64}$/.test(body.pin_hash || "") ? body.pin_hash : "", must_change_pin: body.must_change_pin === 0 ? 0 : 1, status: "active", email: String(body.email || "").trim().toLowerCase(), approval: "approved", created_at: nowIso(), row_rev: 1 };
+      await env.DB.batch([env.DB.prepare("INSERT INTO users (id, tenant_id, branch_id, name, role, pin_hash, must_change_pin, status, email, approval, created_at, row_rev) VALUES (?1,?2,?3,?4,?5,?8,?9,'active',?7,'approved',?6,1)")
+        .bind(row.id, t, row.branch_id, row.name, row.role, row.created_at, row.email, row.pin_hash, row.must_change_pin), insertLog(env, t, row.branch_id, "users", row), audit(env, t, "user.create", { name: row.name, role: row.role })]);
       return json(200, { user_id: row.id });
     }
     case "POST enrolment-codes": {
@@ -159,7 +159,7 @@ export async function admin(env, request, url) {
       const [tenants, branches, devices, users, viewers] = await env.DB.batch([
         env.DB.prepare("SELECT id, name, reference_prefix, status, max_active_branches, max_devices_per_branch, created_at, features, note FROM tenants ORDER BY name"), env.DB.prepare("SELECT id, tenant_id, code, name, status FROM branches ORDER BY code"),
         env.DB.prepare("SELECT d.device_id, d.tenant_id, d.branch_id, d.label, d.status, d.app_version, d.last_sync_at, l.status AS lic_status, l.expires_at, l.grace_days, l.lock_level FROM devices d LEFT JOIN licenses l ON l.device_id = d.device_id ORDER BY d.last_sync_at DESC"),
-        env.DB.prepare("SELECT id, tenant_id, branch_id, name, role, status, pin_hash = '' AS no_pin FROM users ORDER BY name"), env.DB.prepare("SELECT id, tenant_id, branch_id, name, status FROM viewers")]);
+        env.DB.prepare("SELECT id, tenant_id, branch_id, name, role, status, email, approval, pin_hash = '' AS no_pin FROM users ORDER BY name"), env.DB.prepare("SELECT id, tenant_id, branch_id, name, status FROM viewers")]);
       return json(200, { tenants: tenants.results, branches: branches.results, devices: devices.results, users: users.results, viewers: viewers.results, today: nairobiToday() });
     }
     case "GET export": {                                    // everything a company owns, whatever its licence state

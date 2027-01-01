@@ -29,6 +29,7 @@
     "payment.add": ["owner", "manager", "counter", "accountant"],
     "event.add": ["owner", "manager", "counter", "warehouse"],
     "user.upsert": ["owner", "manager"],
+    "user.register": ["owner", "manager", "counter", "warehouse", "accountant"],
     "review.resolve": ["owner", "manager"],
     "rate.set": ["owner", "manager", "accountant"],
     "reference.upsert": ["owner", "manager"],

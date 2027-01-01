@@ -14,7 +14,7 @@ from sync import provisioning
 from sync.http import Offline, Refused
 from sync.qt_worker import SyncController
 from ui.dialogs.enroll_dialog import EnrollDialog
-from ui.dialogs.signin_dialog import SignInDialog
+from ui.dialogs.account_dialogs import SignInDialog
 from ui.main_window import MainWindow
 from ui.styles.theme_engine import apply_theme, show_info
 

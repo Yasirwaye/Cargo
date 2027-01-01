@@ -6,7 +6,7 @@
 
 It starts the real Worker on this computer (a throw-away database), makes a demo company with five staff, puts a few sample shipments in, and opens the app
 once per "computer", each with its own data folder, so you can watch a change made in one window appear in the other within a minute (or press Sync now).
-Everything is deleted when you close the last window. The first time each staff member signs in they choose a PIN (not 1234 or 0000: easy PINs are refused).
+Everything is deleted when you close the last window. Sign in with owner@demo.test (or manager@, counter@, warehouse@, accountant@ demo.test) and the password printed when it starts.
 """
 import argparse
 import os
@@ -31,6 +31,9 @@ RECIPIENT = {"name": "Amina Hassan", "phone": "+252 61 000 0000", "address": "Ho
 
 def machine_id(n: int) -> str:
     return f"LBC-PC-DE00-{n:04X}"          # the server only accepts this format
+
+
+DEMO_PASSWORD = "demo1234"
 
 
 def seed(folder: Path, code: str, staff: dict) -> None:
@@ -114,7 +117,9 @@ def main() -> int:
         cloud.start()
         admin_call("POST", "tenants", {"id": "DEMO", "name": "Demo Cargo Ltd", "max_devices_per_branch": 20})
         branch = admin_call("POST", "branches", {"tenant_id": "DEMO", "code": "NBO", "name": "Nairobi"})[1]["branch_id"]
-        staff = {r: admin_call("POST", "users", {"tenant_id": "DEMO", "branch_id": branch, "name": f"Demo {r.title()}", "role": r})[1]["user_id"] for r in ROLES}
+        from licensing.accounts import make_pin_hash
+        staff = {r: admin_call("POST", "users", {"tenant_id": "DEMO", "branch_id": branch, "name": f"Demo {r.title()}", "role": r, "email": f"{r}@demo.test",
+                                                 "pin_hash": make_pin_hash(DEMO_PASSWORD), "must_change_pin": 0})[1]["user_id"] for r in ROLES}
         expires = (date.today() + timedelta(days=60)).isoformat()
         codes = [admin_call("POST", "enrolment-codes", {"tenant_id": "DEMO", "branch_id": branch, "licence_expires_at": expires})[1]["code"] for _ in range(args.pcs)]
         if not args.empty:
@@ -126,7 +131,7 @@ def main() -> int:
         for n in range(args.pcs):
             env = {**os.environ, "LBC_DATA_DIR": str(work / f"pc{n + 1}"), "LBC_SERVER": URL, "LBC_MACHINE_ID": machine_id(n + 1), "LBC_ENROL_CODE": codes[n]}
             processes.append(subprocess.Popen([sys.executable, str(ROOT / "app.py")], env=env, cwd=ROOT))
-        print(f"\n{args.pcs} app window(s) are open. Staff: " + ", ".join(f"Demo {r.title()}" for r in ROLES) + f".\nServer: {URL}   Data: {work}\nClose every window to finish.")
+        print(f"\n{args.pcs} app window(s) are open. Sign in with an email below and the password {DEMO_PASSWORD}:\n  " + "\n  ".join(f"{r}@demo.test" for r in ROLES) + f"\nServer: {URL}   Data: {work}\nClose every window to finish.")
         for p in processes:
             p.wait()
     except KeyboardInterrupt:

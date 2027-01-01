@@ -1,13 +1,173 @@
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLineEdit, QListWidget, QPlainTextEdit, QScrollArea, QTableWidget,
+from PySide6.QtCore import QEvent, QObject, Qt, Signal
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFrame, QGridLayout, QHBoxLayout, QLineEdit, QListWidget, QPlainTextEdit, QPushButton, QScrollArea,
                                QVBoxLayout, QWidget)
 
 import config
 from database.queries import customers, money, payments, rates, reference, shipments
 from database.queries.permissions import NotAllowed
-from ui.styles.theme_engine import show_info
+from ui import icons
+from ui.box_widget import BoxWidget
+from ui.styles.theme_engine import Palette, show_info
 from ui.tabs.common import COUNTRIES
-from ui.widgets import button, label, page_layout, panel, row
+from ui.widgets import button, label, panel, row
+
+
+class _OpenOnFocus(QObject):
+    """Shows the rest of an address when the street field is clicked into."""
+
+    def __init__(self, field: QLineEdit, reveal: QWidget):
+        super().__init__(field)
+        self.reveal = reveal
+        field.installEventFilter(self)
+        field.textChanged.connect(lambda text: reveal.setVisible(True) if text.strip() else None)
+
+    def eventFilter(self, obj, event) -> bool:
+        if event.type() == QEvent.Type.FocusIn:
+            self.reveal.setVisible(True)
+        return False
+
+
+class AddressBlock(QWidget):
+    """One side of a shipment: who, how to reach them, and where. Street address opens city, state and zip; an extra line (apartment, suite...) can be added and taken away."""
+
+    def __init__(self, ship_to: bool = False):
+        super().__init__()
+        self.ship_to = ship_to
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(10)
+        self.name, self.company, self.email, self.phone = QLineEdit(), QLineEdit(), QLineEdit(), QLineEdit()
+        for edit, hint in ((self.name, "Full name or company name"), (self.company, "Company name"), (self.email, "Email"), (self.phone, "Phone")):
+            edit.setPlaceholderText(hint)
+        layout.addLayout(row(self.name, self.company))
+        layout.addLayout(row(self.email, self.phone))
+        self.street = QLineEdit()
+        self.street.setPlaceholderText("Street address")
+        layout.addWidget(self.street)
+        # the extra line: a plus to add it, a minus beside it to take it away
+        self.apt_add = QPushButton("  Add apartment, suite, building, floor, etc.")
+        self.apt_add.setObjectName("rowLink")
+        self.apt_add.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.apt_add.setIcon(icons.icon("plus", Palette.ACCENT, 18))
+        self.apt_add.clicked.connect(lambda: self.show_apartment(True))
+        self.apt_row = QWidget()
+        inner = QHBoxLayout(self.apt_row)
+        inner.setContentsMargins(0, 0, 0, 0)
+        self.apt_remove = QPushButton()
+        self.apt_remove.setObjectName("rowLink")
+        self.apt_remove.setIcon(icons.icon("minus", Palette.DANGER, 22))
+        self.apt_remove.setToolTip("Remove this line")
+        self.apt_remove.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.apt_remove.setFixedWidth(40)
+        self.apt_remove.clicked.connect(lambda: self.show_apartment(False))
+        self.apartment = QLineEdit()
+        self.apartment.setPlaceholderText("Apartment, suite, building, floor, etc.")
+        inner.addWidget(self.apt_remove)
+        inner.addWidget(self.apartment, 1)
+        self.apt_row.hide()
+        layout.addWidget(self.apt_add)
+        layout.addWidget(self.apt_row)
+        # shown when the street field is used
+        self.more = QWidget()
+        more = QVBoxLayout(self.more)
+        more.setContentsMargins(0, 0, 0, 0)
+        more.setSpacing(10)
+        self.city, self.state, self.zip = QLineEdit(), QLineEdit(), QLineEdit()
+        for edit, hint in ((self.city, "City"), (self.state, "State / region"), (self.zip, "Zip / postal code")):
+            edit.setPlaceholderText(hint)
+        more.addLayout(row(self.city, self.state, self.zip))
+        self.country = None
+        if ship_to:
+            self.country = QComboBox()
+            self.country.setEditable(True)
+            self.country.addItems(COUNTRIES)
+            self.country.setCurrentIndex(-1)
+            self.country.lineEdit().setPlaceholderText("Country")
+            more.addWidget(self.country)
+        self.more.hide()
+        layout.addWidget(self.more)
+        self._opener = _OpenOnFocus(self.street, self.more)
+        self.residential = QCheckBox("This is a residential address") if ship_to else None
+        if self.residential:
+            layout.addWidget(self.residential)
+
+    def show_apartment(self, on: bool) -> None:
+        self.apt_row.setVisible(on)
+        self.apt_add.setVisible(not on)
+        if on:
+            self.apartment.setFocus()
+        else:
+            self.apartment.clear()
+
+    def values(self) -> dict:
+        get = lambda e: e.text().strip()  # noqa: E731
+        out = {"name": get(self.name), "company": get(self.company), "email": get(self.email), "phone": get(self.phone), "address": get(self.street), "apartment": get(self.apartment),
+               "city": get(self.city), "state": get(self.state), "zip": get(self.zip)}
+        if self.country is not None:
+            out["country"] = self.country.currentText().strip()
+            out["residential"] = "yes" if self.residential.isChecked() else ""
+        return out
+
+    def one_line(self) -> str:
+        v = self.values()
+        return ", ".join(x for x in (v["address"], v["apartment"], v["city"], v["state"], v["zip"]) if x)
+
+    def clear(self) -> None:
+        for edit in (self.name, self.company, self.email, self.phone, self.street, self.city, self.state, self.zip):
+            edit.clear()
+        self.show_apartment(False)
+        self.more.hide()
+        if self.country is not None:
+            self.country.setCurrentIndex(-1)
+            self.residential.setChecked(False)
+
+
+class PackageEditor(QFrame):
+    """One parcel: the box picture, and weight, length, width and height. Typing changes the box; so does right-clicking it."""
+    changed = Signal()
+
+    def __init__(self, number: int):
+        super().__init__()
+        self.setObjectName("panelInner")
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(8)
+        self.title = label(f"Package {number}", "caption")
+        layout.addWidget(self.title)
+        self.box = BoxWidget()
+        layout.addWidget(self.box, 0, Qt.AlignmentFlag.AlignHCenter)
+        layout.addWidget(label("Right-click the box to choose a size, or type the measurements.", "caption"), 0, Qt.AlignmentFlag.AlignHCenter)
+        self.weight, self.length, self.width, self.height = (QDoubleSpinBox() for _ in range(4))
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(12)
+        grid.setVerticalSpacing(3)
+        for n, (title, spin, unit, decimals) in enumerate((("Weight *", self.weight, " kg", 2), ("Length *", self.length, " cm", 1), ("Width *", self.width, " cm", 1), ("Height *", self.height, " cm", 1))):
+            spin.setDecimals(decimals)
+            spin.setSuffix(unit)
+            spin.setRange(0, 5000)
+            spin.setButtonSymbols(QDoubleSpinBox.ButtonSymbols.NoButtons)
+            spin.setMinimumHeight(46)
+            spin.valueChanged.connect(self._dims_changed)
+            grid.addWidget(label(title, "caption"), 0, n)
+            grid.addWidget(spin, 1, n)
+        layout.addLayout(grid)
+        self.description = QLineEdit()
+        self.description.setPlaceholderText("What is inside this package (optional)")
+        self.fragile = QCheckBox("Fragile")
+        layout.addLayout(row(self.description, self.fragile))
+        self.box.size_picked.connect(self.pick_size)
+
+    def pick_size(self, length: float, width: float, height: float) -> None:
+        for spin, value in ((self.length, length), (self.width, width), (self.height, height)):
+            spin.setValue(value)
+
+    def _dims_changed(self) -> None:
+        self.box.set_dims(self.length.value(), self.width.value(), self.height.value())
+        self.changed.emit()
+
+    def spec(self) -> dict:
+        return {"weight_g": round(self.weight.value() * 1000), "length_mm": round(self.length.value() * 10), "width_mm": round(self.width.value() * 10), "height_mm": round(self.height.value() * 10),
+                "description": self.description.text(), "fragile": self.fragile.isChecked(), "packaging_type": ""}
 
 
 class NewShipmentTab(QWidget):
@@ -17,6 +177,7 @@ class NewShipmentTab(QWidget):
         super().__init__()
         self.ctx, self.window = ctx, window
         self.customer_id = None
+        self.editors = []
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
@@ -25,11 +186,11 @@ class NewShipmentTab(QWidget):
         scroll.setFrameShape(QScrollArea.Shape.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         page = QWidget()
-        centre = QHBoxLayout(page)                                  # one calm column in the middle of the page, like a checkout
+        centre = QHBoxLayout(page)                                  # one calm column in the middle of the page
         centre.setContentsMargins(10, 14, 10, 14)
         column = QWidget()
-        column.setMaximumWidth(880)
-        column.setMinimumWidth(560)
+        column.setMaximumWidth(900)
+        column.setMinimumWidth(620)
         stack = QVBoxLayout(column)
         stack.setContentsMargins(0, 0, 0, 0)
         stack.setSpacing(16)
@@ -39,14 +200,13 @@ class NewShipmentTab(QWidget):
         scroll.setWidget(page)
         outer.addWidget(scroll, 1)
         stack.addWidget(label("New shipment", "shop"))
-        stack.addWidget(label("Six short steps. Nothing is sent anywhere until you press Save, and it works without internet.", "caption"))
+        stack.addWidget(label("Nothing is sent anywhere until you press Save, and it works without internet.", "caption"))
 
         def step(number: int, title: str, hint: str = ""):
             frame, box = panel()
             box.setSpacing(12)
             header = QHBoxLayout()
-            circle = label(str(number), "stepNumber")
-            header.addWidget(circle)
+            header.addWidget(label(str(number), "stepNumber"))
             header.addWidget(label(title, "step"))
             header.addStretch()
             box.addLayout(header)
@@ -55,55 +215,35 @@ class NewShipmentTab(QWidget):
             stack.addWidget(frame)
             return frame, box
 
-        # --- 1 who is sending ---
-        _, box = step(1, "Who is sending it?", "Find the customer, or type a new one.")
+        # --- 1 ship from ---
+        _, box = step(1, "Ship from")
         self.search = QLineEdit()
-        self.search.setPlaceholderText("Search by name or phone")
+        self.search.setPlaceholderText("Already a customer? Search by name or phone")
         self.search.textChanged.connect(self.find_customers)
         self.matches = QListWidget()
         self.matches.setMaximumHeight(96)
         self.matches.hide()                                          # shown only when the search finds someone
         self.matches.itemClicked.connect(self.pick_customer)
-        self.chosen = label("No customer chosen", "caption")
-        self.new_name, self.new_phone = QLineEdit(), QLineEdit()
-        self.new_name.setPlaceholderText("New customer: name")
-        self.new_phone.setPlaceholderText("Phone")
-        self.new_phone.textChanged.connect(self.warn_duplicate)
+        self.chosen = label("", "caption")
+        self.chosen.hide()
+        self.sender = AddressBlock()
+        self.sender.phone.textChanged.connect(self.warn_duplicate)
+        self.sender.name.textEdited.connect(lambda _: self._forget_customer())
         self.duplicate = label("", "hint")
         self.duplicate.setWordWrap(True)
-        box.addWidget(self.search)
-        box.addWidget(self.matches)
-        box.addWidget(self.chosen)
-        box.addLayout(row(self.new_name, self.new_phone))
-        box.addWidget(self.duplicate)
+        for widget in (self.search, self.matches, self.chosen, self.sender, self.duplicate):
+            box.addWidget(widget)
 
-        # --- 2 where is it going ---
-        _, box = step(2, "Where is it going?")
-        self.r_name, self.r_phone, self.r_address, self.r_city = QLineEdit(), QLineEdit(), QLineEdit(), QLineEdit()
-        for edit, hint in ((self.r_name, "Recipient's name"), (self.r_phone, "Recipient's phone"), (self.r_address, "Address"), (self.r_city, "City")):
-            edit.setPlaceholderText(hint)
-        self.r_country = QComboBox()
-        self.r_country.setEditable(True)
-        self.r_country.addItems(COUNTRIES)
-        self.r_country.setCurrentIndex(-1)
-        self.r_country.lineEdit().setPlaceholderText("Country")
-        box.addLayout(row(self.r_name, self.r_phone))
-        box.addWidget(self.r_address)
-        box.addLayout(row(self.r_city, self.r_country))
+        # --- 2 ship to ---
+        _, box = step(2, "Ship to")
+        self.recipient = AddressBlock(ship_to=True)
+        box.addWidget(self.recipient)
 
-        # --- 3 packages ---
-        _, box = step(3, "Packages", "Weigh and measure each package. The billed weight is worked out for you.")
-        self.packages = QTableWidget(0, 6)
-        self.packages.setHorizontalHeaderLabels(["Weight", "Length", "Width", "Height", "What is inside", "Fragile"])
-        self.packages.verticalHeader().hide()
-        self.packages.verticalHeader().setDefaultSectionSize(48)
-        self.packages.setShowGrid(False)
-        self.packages.horizontalHeader().setStretchLastSection(False)
-        self.packages.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
-        self.packages.horizontalHeader().setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
-        self.packages.horizontalHeader().setSectionResizeMode(5, QHeaderView.ResizeMode.ResizeToContents)
-        self.packages.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        box.addWidget(self.packages)
+        # --- 3 packaging ---
+        _, box = step(3, "Packaging", "Choose or type the size of each parcel. The billed weight is worked out for you.")
+        self.package_layout = QVBoxLayout()
+        self.package_layout.setSpacing(18)
+        box.addLayout(self.package_layout)
         self.chargeable = label("", "caption")
         self.chargeable.setWordWrap(True)
         box.addWidget(self.chargeable)
@@ -207,54 +347,52 @@ class NewShipmentTab(QWidget):
         self.matches.clear()
         if text.strip():
             for c in customers.search(self.ctx.db, text, 8):
-                item = self.matches.addItem(f"{c['name']}   {c['phone'] or ''}")
+                self.matches.addItem(f"{c['name']}   {c['phone'] or ''}")
                 self.matches.item(self.matches.count() - 1).setData(256, c["id"])
         self.matches.setVisible(self.matches.count() > 0)
 
     def pick_customer(self, item) -> None:
         self.customer_id = item.data(256)
-        self.chosen.setText(f"Sender: {item.text().strip()}")
-        self.new_name.clear()
-        self.new_phone.clear()
+        found = next((c for c in customers.search(self.ctx.db, item.text().split("   ")[0], 20) if c["id"] == self.customer_id), None)
+        self.chosen.show()
+        self.chosen.setText(f"Using the saved customer: {item.text().strip()}. Type in the name to make a new one instead.")
+        self.sender.clear()
+        self.sender.name.setText(item.text().split("   ")[0].strip())
+        if found:
+            self.sender.phone.setText(found["phone"] or "")
+            if found.get("residence"):
+                self.sender.street.setText(found["residence"])
+        self.matches.hide()
+
+    def _forget_customer(self) -> None:
+        if self.customer_id:
+            self.customer_id = None
+            self.chosen.setText("")
+            self.chosen.hide()
 
     def warn_duplicate(self, text: str) -> None:
-        found = customers.find_by_phone(self.ctx.db, text) if len(text) >= 6 else []
-        self.duplicate.setText("This number already belongs to: " + ", ".join(c["name"] for c in found) + ". Choose them above instead of making a second record." if found else "")
+        found = customers.find_by_phone(self.ctx.db, text) if len(text) >= 6 and not self.customer_id else []
+        self.duplicate.setText("This number already belongs to: " + ", ".join(c["name"] for c in found) + ". Search for them above instead of making a second record." if found else "")
 
     # ---- packages and totals ---------------------------------------------------------------------------------
     def add_package(self) -> None:
-        r = self.packages.rowCount()
-        self.packages.insertRow(r)
-        for c in range(4):
-            box = QDoubleSpinBox()
-            box.setDecimals(2 if c == 0 else 1)
-            box.setSuffix(" kg" if c == 0 else " cm")
-            box.setButtonSymbols(QDoubleSpinBox.ButtonSymbols.NoButtons)                # plain boxes with the unit inside, like a checkout form
-            box.setRange(0, 5000)
-            box.valueChanged.connect(self.refresh_weights)
-            self.packages.setCellWidget(r, c, box)
-        self.packages.setCellWidget(r, 4, QLineEdit())
-        self.packages.setCellWidget(r, 5, QCheckBox())
-        self._fit_packages()
-
-    def _fit_packages(self) -> None:
-        height = self.packages.horizontalHeader().height() + 8 + 48 * self.packages.rowCount()
-        self.packages.setMinimumHeight(height)
-        self.packages.setMaximumHeight(height)
+        editor = PackageEditor(len(self.editors) + 1)
+        editor.changed.connect(self.refresh_weights)
+        self.editors.append(editor)
+        self.package_layout.addWidget(editor)
+        self.refresh_weights()
 
     def remove_package(self) -> None:
-        if self.packages.rowCount() > 1:
-            self.packages.removeRow(self.packages.rowCount() - 1)
-            self._fit_packages()
+        if len(self.editors) > 1:
+            editor = self.editors.pop()
+            self.package_layout.removeWidget(editor)
+            editor.hide()
+            editor.setParent(None)
+            editor.deleteLater()
             self.refresh_weights()
 
     def package_specs(self) -> list:
-        specs = []
-        for r in range(self.packages.rowCount()):
-            get = lambda c: self.packages.cellWidget(r, c)  # noqa: E731
-            specs.append({"weight_g": round(get(0).value() * 1000), "length_mm": round(get(1).value() * 10), "width_mm": round(get(2).value() * 10), "height_mm": round(get(3).value() * 10),
-                          "description": get(4).text(), "fragile": get(5).isChecked(), "packaging_type": ""})
-        return specs
+        return [e.spec() for e in self.editors]
 
     def refresh_weights(self) -> None:
         parts = [f"package {i}: {shipments.chargeable_weight_g(p) / 1000:g} kg" for i, p in enumerate(self.package_specs(), start=1)]
@@ -307,10 +445,11 @@ class NewShipmentTab(QWidget):
         try:
             customer_id = self.customer_id
             if not customer_id:
-                if not self.new_name.text().strip():
-                    raise ValueError("Choose the customer who is sending this, or type a new customer's name.")
-                customer_id = customers.create_customer(self.ctx.db, user["id"], self.new_name.text(), self.new_phone.text())
-            recipient = {"name": self.r_name.text(), "phone": self.r_phone.text(), "address": self.r_address.text(), "city": self.r_city.text(), "country": self.r_country.currentText()}
+                s = self.sender.values()
+                if not s["name"]:
+                    raise ValueError("Ship from: type the name of the customer who is sending this (full name or company name), or search for an existing customer.")
+                customer_id = customers.create_customer(self.ctx.db, user["id"], s["name"], s["phone"], s["email"], self.sender.one_line(), f"Company: {s['company']}" if s["company"] else "")
+            recipient = self.recipient.values()
             made = shipments.create_shipment(self.ctx.db, user["id"], customer_id, recipient, self.package_specs(), self.charge_specs(), self.currency.currentText(), year=self.ctx.year(),
                                              contents_category=self.category.currentText(), notes=self.notes.toPlainText(), carrier=self.carrier.currentText().strip(),
                                              tracking_no=self.tracking.text().strip())
@@ -336,18 +475,25 @@ class NewShipmentTab(QWidget):
 
     def clear(self) -> None:
         self.customer_id = None
-        for edit in (self.search, self.new_name, self.new_phone, self.r_name, self.r_phone, self.r_address, self.r_city, self.tracking, self.pay_amount, self.pay_ref, *self.charges.values()):
+        for edit in (self.search, self.tracking, self.pay_amount, self.pay_ref, *self.charges.values()):
             edit.clear()
+        self.sender.clear()
+        self.recipient.clear()
         self.matches.clear()
         self.matches.hide()
-        self.chosen.setText("No customer chosen")
-        self.r_country.setCurrentIndex(-1)
+        self.chosen.setText("")
+        self.chosen.hide()
         self.category.setCurrentIndex(-1)
         self.carrier.setCurrentIndex(-1)
         self.carrier.setEditText("")
         self.notes.clear()
-        self.packages.setRowCount(0)
-        self.add_package()
+        while len(self.editors) > 1:
+            self.remove_package()
+        only = self.editors[0]
+        for spin in (only.weight, only.length, only.width, only.height):
+            spin.setValue(0)
+        only.description.clear()
+        only.fragile.setChecked(False)
         self.currency.setCurrentText(config.DEFAULT_CURRENCY)
         self.booked.setChecked(False)                      # the optional parts fold away again
         self.pay_now.setChecked(False)

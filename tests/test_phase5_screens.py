@@ -106,10 +106,11 @@ class Phase5Screens(unittest.TestCase):
         sid = self.data(ctx)
         staff_box = StaffDialog(ctx, window.user)
         staff_box.name.setText("Fatuma Noor")
+        staff_box.email.setText("fatuma@example.test")
         staff_box.role.setCurrentIndex(staff_box.role.findData("counter"))
         with mock.patch("ui.dialogs.management_dialogs.show_info") as shown:
             staff_box.add()
-        self.assertIn("Temporary PIN for Fatuma Noor", shown.call_args[0][2])
+        self.assertIn("Temporary password for Fatuma Noor", shown.call_args[0][2])
         self.assertIn("Fatuma Noor", [p["name"] for p in staff_box.people])
         staff_box.table.selectRow(next(r for r, p in enumerate(staff_box.people) if p["name"] == "Fatuma Noor"))
         staff_box.toggle()

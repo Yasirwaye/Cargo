@@ -14,14 +14,16 @@ def _actor_role(conn, actor_id: str) -> str:
 
 def list_staff(db) -> list:
     with db.get_db() as conn:
-        return [dict(r) for r in conn.execute("SELECT id, name, role, status, pin_hash = '' AS no_pin FROM users ORDER BY status, name")]
+        return [dict(r) for r in conn.execute("SELECT id, name, role, status, email, approval, pin_hash = '' AS no_pin FROM users ORDER BY approval = 'pending' DESC, status, name")]
 
 
 def _active_owners(conn) -> int:
     return conn.execute("SELECT count(*) FROM users WHERE role = 'owner' AND status = 'active'").fetchone()[0]
 
 
-def add_staff(db, actor_id: str, name: str, role: str) -> str:
+def add_staff(db, actor_id: str, name: str, role: str, email: str = "") -> str:
+    from licensing.accounts import clean_email
+    email = clean_email(email) if (email or "").strip() else ""
     name = " ".join(name.split())
     if not name:
         raise ValueError("Type the person's name.")
@@ -34,9 +36,11 @@ def add_staff(db, actor_id: str, name: str, role: str) -> str:
             raise NotAllowed("Only an owner can make another owner.")
         if conn.execute("SELECT 1 FROM users WHERE lower(name) = lower(?) AND status = 'active'", (name,)).fetchone():
             raise ValueError(f"There is already someone called {name}. Add a surname or initial.")
-        conn.execute("INSERT INTO users (id, tenant_id, branch_id, name, role, pin_hash, must_change_pin, status, created_at) VALUES (?,?,?,?,?,'',1,'active',?)",
-                     (uid, db.get_setting("tenant_id"), db.get_setting("branch_id"), name, role, outbox.now_iso()))
-        outbox.queue(conn, "user.upsert", "users", uid, {"name": name, "role": role, "status": "active", "must_change_pin": 1}, actor_id)
+        if email and conn.execute("SELECT 1 FROM users WHERE lower(email) = ?", (email,)).fetchone():
+            raise ValueError("There is already an account with that email address.")
+        conn.execute("INSERT INTO users (id, tenant_id, branch_id, name, role, pin_hash, must_change_pin, status, email, created_at) VALUES (?,?,?,?,?,'',1,'active',?,?)",
+                     (uid, db.get_setting("tenant_id"), db.get_setting("branch_id"), name, role, email, outbox.now_iso()))
+        outbox.queue(conn, "user.upsert", "users", uid, {"name": name, "role": role, "status": "active", "must_change_pin": 1, "email": email}, actor_id)
     return uid
 
 
@@ -77,3 +81,16 @@ def set_active(db, actor_id: str, target_id: str, active: bool) -> None:
             return
         conn.execute("UPDATE users SET status = ? WHERE id = ?", (status, target_id))
         outbox.queue(conn, "user.upsert", "users", target_id, {"status": status}, actor_id)
+
+
+def decide_pending(db, actor_id: str, target_id: str, approve: bool) -> None:
+    """Switch on (or turn down) a person who made their own account. Only an owner may switch on an owner or a manager."""
+    with db.get_db(write=True) as conn:
+        actor, row = _target(conn, actor_id, target_id)
+        if row["approval"] != "pending":
+            raise ValueError("That account is not waiting for approval.")
+        if approve and row["role"] in ("owner", "manager") and actor != "owner":
+            raise NotAllowed("Only an owner can approve an owner or a manager.")
+        changes = {"status": "active", "approval": "approved"} if approve else {"status": "disabled", "approval": "approved"}
+        conn.execute("UPDATE users SET status = ?, approval = ? WHERE id = ?", (changes["status"], changes["approval"], target_id))
+        outbox.queue(conn, "user.upsert", "users", target_id, changes, actor_id)

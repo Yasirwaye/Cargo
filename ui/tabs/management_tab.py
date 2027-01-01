@@ -91,8 +91,8 @@ class ManagementTab(QWidget):
 
         self.staff_frame, inner = panel("Staff")
         self.staff = QComboBox()
-        inner.addWidget(label("Give a staff member a temporary PIN. They must choose their own at the next sign-in.", "caption"))
-        inner.addLayout(row(self.staff, button("Give temporary PIN", self.give_temporary_pin, "secondary"), 1))
+        inner.addWidget(label("Give a staff member a temporary password. They must choose their own at the next sign-in.", "caption"))
+        inner.addLayout(row(self.staff, button("Give temporary password", self.give_temporary_pin, "secondary"), 1))
         layout.addWidget(self.staff_frame)
         layout.addStretch()
         self.refresh()
@@ -275,5 +275,5 @@ class ManagementTab(QWidget):
         target = self.staff.currentData()
         if not target:
             return
-        pin = self.ctx.accounts.reset_for(self.window.user["id"], target)
-        show_info(self, "Temporary PIN", f"The temporary PIN for {self.staff.currentText()} is {pin}.\n\nTell them privately. They will choose their own at the next sign-in.")
+        password = self.ctx.accounts.reset_password_for(self.window.user["id"], target)
+        show_info(self, "Temporary password", f"The temporary password for {self.staff.currentText()} is {password}.\n\nTell them privately. They will choose their own at the next sign-in.")
