@@ -107,7 +107,7 @@ class PageTests(unittest.TestCase):
         editor.weight.setValue(2.5)
         editor.box.size_picked.emit(40, 30, 25)
         page.charges["freight"].setText("1500")
-        with mock.patch("ui.tabs.new_shipment_tab.show_info"):
+        with mock.patch("ui.tabs.new_shipment_tab.show_saved"):
             self.assertTrue(page.save(), page.message.text())
         s = shipments.get_shipment(self.ctx.db, page.last_saved["id"])
         self.assertEqual((s["recipient"]["country"], s["recipient"]["zip"], s["recipient"]["residential"], s["recipient"]["city"]), ("Somalia", "00100", "yes", "Mogadishu"))
@@ -135,12 +135,32 @@ class PageTests(unittest.TestCase):
         editor.weight.setValue(1)
         editor.box.size_picked.emit(30, 20, 15)
         page.charges["freight"].setText("800")
-        with mock.patch("ui.tabs.new_shipment_tab.show_info"):
+        with mock.patch("ui.tabs.new_shipment_tab.show_saved"):
             self.assertTrue(page.save(), page.message.text())
         s = shipments.get_shipment(self.ctx.db, page.last_saved["id"])
         self.assertEqual((s["totals"]["paid_minor"], s["totals"]["balance_minor"]), (0, 80000), "nothing collected: it stays owed")
         self.assertIn("Payment on delivery", s["notes"])
         self.assertFalse(page.pay_later.isChecked(), "cleared for the next one")
+
+    def test_the_form_stays_until_print_or_close_is_pressed(self):
+        page = self.page
+        page.sender.name.setText("Ali")
+        page.recipient.name.setText("Amina")
+        page.recipient.country.setCurrentText("Somalia")
+        page.editors[0].weight.setValue(1)
+        page.editors[0].box.size_picked.emit(30, 20, 15)
+        page.charges["freight"].setText("500")
+        seen = {}
+
+        def while_dialog_is_open(parent, title, text, on_print):
+            seen["name"], seen["text"] = page.sender.name.text(), text
+            on_print()                                                  # the person pressed Print A4
+        with mock.patch("ui.tabs.new_shipment_tab.show_saved", side_effect=while_dialog_is_open), mock.patch.object(type(page), "print_a4") as printed:
+            self.assertTrue(page.save(), page.message.text())
+        self.assertEqual(seen["name"], "Ali", "still filled while the choice is open")
+        self.assertIn("Print the A4", seen["text"])
+        printed.assert_called_once_with(page.last_saved["id"])
+        self.assertEqual(page.sender.name.text(), "", "a new shipment starts only after Print or Close")
 
     def test_it_looks_right(self):
         self.page.sender.street.setText("12 Moi Avenue")

@@ -2,6 +2,7 @@
 import logging
 import time
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 
 from sync import outbox
 from sync.http import ClockWrong, Locked, Offline, Refused
@@ -65,6 +66,14 @@ def run_cycle(ctx) -> CycleResult:
     return result
 
 
+def nairobi_clock(iso: str) -> str:
+    """HH:MM in Nairobi time (UTC+3) from a database timestamp, which is in UTC."""
+    try:
+        return (datetime.strptime(iso[:19], "%Y-%m-%dT%H:%M:%S") + timedelta(hours=3)).strftime("%H:%M")
+    except ValueError:
+        return iso[11:16]
+
+
 def describe(result: CycleResult, now: float = None) -> tuple:
     """(text, colour name) for the header. The colours warn as unsent changes get older: 1 hour, 8 hours, 24 hours."""
     if result.clock_wrong:
@@ -81,5 +90,5 @@ def describe(result: CycleResult, now: float = None) -> tuple:
         return f"Offline, {result.pending} waiting", colour
     if result.pending:
         return f"Syncing, {result.pending} waiting", "WARNING_SOFT"
-    stamp = result.last_sync_at[11:16] if result.last_sync_at else "now"
+    stamp = nairobi_clock(result.last_sync_at) if result.last_sync_at else "now"
     return f"Synced {stamp}", "SUCCESS"

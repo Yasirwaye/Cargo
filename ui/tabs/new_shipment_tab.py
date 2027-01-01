@@ -7,7 +7,9 @@ from database.queries import customers, money, payments, rates, reference, shipm
 from database.queries.permissions import NotAllowed
 from ui import icons
 from ui.box_widget import BoxWidget
-from ui.styles.theme_engine import Palette, show_info
+from ui.dialogs.print_dialogs import PrintDialog
+from ui.dialogs.saved_dialog import show_saved
+from ui.styles.theme_engine import Palette
 from ui.tabs.common import COUNTRIES
 from ui.widgets import button, label, panel, row
 
@@ -495,11 +497,18 @@ class NewShipmentTab(QWidget):
             return False
         self.message.setText("")
         self.last_saved = made
+        self.window.data_changed()
+        # the form stays filled until the person presses Print or Close; only then does it start a new shipment
+        show_saved(self, "Shipment saved", f"Reference {made['ref']}{receipt}\n\nIt is saved on this computer and will reach the others within a minute.\nPrint the A4 page (consignment note) now?",
+                   lambda: self.print_a4(made["id"]))
         self.clear()
         self.saved.emit(made["id"])
-        self.window.data_changed()
-        show_info(self, "Shipment saved", f"Reference {made['ref']}{receipt}\n\nIt is saved on this computer and will reach the others within a minute.")
         return True
+
+    def print_a4(self, shipment_id: str) -> None:
+        dialog = PrintDialog(self.ctx, self.window.user, "consignment_note", shipment_id, parent=self)
+        if dialog.exec():
+            self.window.data_changed()
 
     def clear(self) -> None:
         self.customer_id = None

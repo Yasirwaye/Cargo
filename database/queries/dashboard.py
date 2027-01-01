@@ -36,8 +36,6 @@ def summary(db) -> dict:
         attention.append((f"Parcels in the same step for {RULES['aging_days_warning']}+ days", ageing, "operations", "alert"))
     if waiting_counts:
         attention.append(("Day cash counts waiting for approval", waiting_counts, "day_close", "cash"))
-    if review_open:
-        attention.append(("Items waiting for a manager's decision", review_open, "review", "flag"))
     from database.queries import staff
     waiting_people = sum(1 for p in staff.list_staff(db) if p["approval"] == "pending")
     if waiting_people:

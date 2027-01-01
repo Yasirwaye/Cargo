@@ -90,7 +90,7 @@ class CycleTests(unittest.TestCase):
         self.assertEqual(describe(result)[1], "DANGER")
 
     def test_describe_texts(self):
-        self.assertEqual(describe(CycleResult(online=True, last_sync_at="2027-01-01T14:02:09Z")), ("Synced 14:02", "SUCCESS"))
+        self.assertEqual(describe(CycleResult(online=True, last_sync_at="2027-01-01T14:02:09Z")), ("Synced 17:02", "SUCCESS"))   # Nairobi time is UTC+3
         self.assertEqual(describe(CycleResult(online=True, pending=3))[0], "Syncing, 3 waiting")
         self.assertEqual(describe(CycleResult(locked=True, pending=2))[0], "Locked, 2 waiting")
         self.assertEqual(describe(CycleResult())[0], "Offline")

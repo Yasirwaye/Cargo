@@ -78,7 +78,7 @@ class Phase2Screens(unittest.TestCase):
         window = self.window("counter")
         page = window.pages["new_shipment"]
         window.tabs.setCurrentWidget(page)
-        with mock.patch("ui.tabs.new_shipment_tab.show_info") as shown:
+        with mock.patch("ui.tabs.new_shipment_tab.show_saved") as shown:
             self.assertFalse(page.save())                                           # an empty form says what is missing
             self.assertIn("customer", page.message.text())
             self.fill_form(page, rname="")
@@ -103,7 +103,7 @@ class Phase2Screens(unittest.TestCase):
         self.fill_form(page, freight="200", pay="129.50", phone="0733 000 111")
         page.currency.setCurrentText("USD")
         page.pay_currency.setCurrentText("KES")
-        with mock.patch("ui.tabs.new_shipment_tab.show_info"):
+        with mock.patch("ui.tabs.new_shipment_tab.show_saved"):
             self.assertFalse(page.save(), "paying KES for a USD shipment needs today's rate")
             self.assertIn("rate", page.message.text())
             page.pay_rate.setText("129.5")
@@ -127,7 +127,7 @@ class Phase2Screens(unittest.TestCase):
         counter, manager = self.window("counter", ctx), self.window("manager", ctx)
         page = counter.pages["new_shipment"]
         self.fill_form(page, name="Searchable Sender", phone="0755 100 200", pay="")
-        with mock.patch("ui.tabs.new_shipment_tab.show_info"):
+        with mock.patch("ui.tabs.new_shipment_tab.show_saved"):
             self.assertTrue(page.save())
         sid = page.last_saved["id"]
         ship = counter.pages["shipments"]
@@ -211,7 +211,7 @@ class Phase2Screens(unittest.TestCase):
         window = self.window("counter", ctx)
         page = window.pages["new_shipment"]
         self.fill_form(page, phone="0799 123 456", pay="")
-        with mock.patch("ui.tabs.new_shipment_tab.show_info"):
+        with mock.patch("ui.tabs.new_shipment_tab.show_saved"):
             page.save()
         sid = page.last_saved["id"]
         ship = window.pages["shipments"]
@@ -257,7 +257,7 @@ class Phase2Screens(unittest.TestCase):
         ctx = self.ctx()
         window = self.window("counter", ctx)
         page = window.pages["new_shipment"]
-        with mock.patch("ui.tabs.new_shipment_tab.show_info"):
+        with mock.patch("ui.tabs.new_shipment_tab.show_saved"):
             self.fill_form(page, phone="0766 300 400", pay="")
             page.save()
             self.fill_form(page, phone="0766 300 500", pay="", freight="100")
@@ -306,14 +306,14 @@ class Phase2Screens(unittest.TestCase):
         run_cycle(b_ctx)
         run_cycle(m_ctx)
         window = self.window("manager", m_ctx)
-        page = window.pages["review"]
-        window.tabs.setCurrentWidget(page)
+        self.assertNotIn("review", window.pages, "the Review page is hidden for now")
+        from ui.tabs.review_tab import ReviewTab                      # the page itself still works, for when it comes back
+        page = ReviewTab(m_ctx, window)
         page.refresh()
         self.assertGreaterEqual(len(page.items), 1)
         row = next(r for r, item in enumerate(page.items) if item["entity_id"] == sid)
         page.table.selectRow(row)
         self.assertIn("carrier", page.text.text())
-        self.shot(window, "review")
         self.assertTrue(page.decide("accept"))
         run_cycle(m_ctx)
         run_cycle(a_ctx)

@@ -26,6 +26,8 @@ from sync.cycle import run_cycle  # noqa: E402
 from tests.cloud_fixture import PORT, URL, Cloud, admin_call, kill_strays  # noqa: E402
 
 ROLES = ("owner", "manager", "counter", "warehouse", "accountant")
+RECIPIENT_NAMES = ("Amina Hassan", "Abdi Warsame", "Hodan Yusuf", "Mohamed Ali Omar", "Fadumo Ahmed", "Ismail Duale", "Sagal Farah", "Yusuf Abdullahi", "Halima Nur", "Abdirahman Jama",
+                   "Khadija Osman", "Ahmed Mohamud", "Ifrah Said", "Hassan Guled", "Nasra Ibrahim", "Omar Sheikh Ali")
 RECIPIENT = {"name": "Amina Hassan", "phone": "+252 61 000 0000", "address": "Hodan district", "city": "Mogadishu", "country": "Somalia"}
 
 
@@ -46,7 +48,7 @@ def seed(folder: Path, code: str, staff: dict) -> None:
     cid = customers.create_customer(ctx.db, counter, "Ali Mohamed", "0700 111 222")
     package = {"weight_g": 3200, "length_mm": 400, "width_mm": 300, "height_mm": 250, "description": "Clothes", "fragile": False}
     for index, (carrier, tracking) in enumerate((("DHL", "DHL-1001"), ("DHL", "DHL-1002"), ("Aramex", "ARX-2001"), ("", ""))):
-        made = shipments.create_shipment(ctx.db, counter, cid, {**RECIPIENT, "name": f"Recipient {index + 1}"}, [package], [{"kind": "freight", "amount_minor": 450000}], "KES",
+        made = shipments.create_shipment(ctx.db, counter, cid, {**RECIPIENT, "name": RECIPIENT_NAMES[(index + 1) % len(RECIPIENT_NAMES)]}, [package], [{"kind": "freight", "amount_minor": 450000}], "KES",
                                          year=ctx.year(), carrier=carrier, tracking_no=tracking)
         if index < 3:                                              # three are already packed and ready for a manifest
             for step in ("RECEIVED", "PACKED"):
@@ -69,7 +71,7 @@ def seed_training(folder: Path, staff: dict, machine: str = None) -> None:
         currency = "USD" if i % 6 == 0 else "KES"
         charge = rng.choice([45000, 90000, 150000, 280000]) if currency == "KES" else rng.choice([4000, 9000, 15000])
         country = rng.choice(["Somalia", "Somalia", "Uganda", "Tanzania", "United Arab Emirates"])
-        sid = shipments.create_shipment(ctx.db, counter, rng.choice(people), {"name": f"Recipient {i + 1}", "phone": "+252 61 000 0000", "address": "Main road", "city": "Mogadishu", "country": country},
+        sid = shipments.create_shipment(ctx.db, counter, rng.choice(people), {"name": RECIPIENT_NAMES[i % len(RECIPIENT_NAMES)], "phone": "+252 61 000 0000", "address": "Main road", "city": "Mogadishu", "country": country},
                                         [package() for _ in range(rng.randint(1, 3))], [{"kind": "freight", "amount_minor": charge}], currency, year=year, carrier=rng.choice(["DHL", "Aramex", "FedEx"]), tracking_no=f"TRN{1000 + i}")["id"]
         made.append((sid, currency, charge))
         if i % 3:

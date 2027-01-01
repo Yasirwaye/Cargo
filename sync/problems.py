@@ -4,7 +4,7 @@ import json
 from sync.outbox import now_iso
 
 OPS = {"customer.upsert": "customer", "shipment.create": "shipment", "shipment.update": "shipment change", "package.upsert": "package", "charge.add": "charge",
-       "payment.add": "payment", "event.add": "status step", "user.upsert": "staff account", "user.set_pin": "PIN change", "review.resolve": "review decision", "rate.set": "exchange rate"}
+       "payment.add": "payment", "event.add": "status step", "user.upsert": "staff account", "user.set_pin": "PIN change", "review.resolve": "review decision", "rate.set": "exchange rate", "user.register": "new account"}
 
 
 def refused(db, limit: int = 20) -> list:
@@ -16,7 +16,10 @@ def refused(db, limit: int = 20) -> list:
         data = payload.get("data", {})
         what = OPS.get(payload["op"], payload["op"])
         detail = data.get("ref") or data.get("name") or data.get("amount_minor") or ""
-        out.append({"when": r["created_at"], "what": f"{what} {detail}".strip(), "reason": result.get("detail", "refused")})
+        reason = result.get("detail", "refused")
+        if reason.startswith("Unknown operation"):                                   # the server was older than the program when this was sent
+            reason = "The server was out of date when this was sent (it has been updated since). Please do it again."
+        out.append({"when": r["created_at"], "what": f"{what} {detail}".strip(), "reason": reason})
     return out
 
 

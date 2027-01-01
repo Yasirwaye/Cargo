@@ -108,7 +108,8 @@ class MainWindow(QMainWindow):
         self.management = None
         self.pages = {}
         features = self.ctx.licence.features() if self.ctx.licence else {}
-        wanted = [t for t in (RULES["tabs"].get(user["role"], []) if user else []) if not (t in features and features[t] is False)]      # a switched-off part is not shown
+        HIDDEN = ("review",)                                                  # not offered for now; the code stays for later
+        wanted = [t for t in (RULES["tabs"].get(user["role"], []) if user else []) if t not in HIDDEN and not (t in features and features[t] is False)]      # a switched-off part is not shown
         built, titles = {}, {}
         for tab_id in wanted:
             if tab_id == "management":
