@@ -20,6 +20,8 @@ Other ways to open it:
 - `python app.py`: the real app with YOUR data folder (`~/.labuuh_cargo`) against the **test server**; it asks for a one-time code the first time (make one: `python tools/enrol_code.py --server https://labuuh-cargo-test.yasirwaye.workers.dev --company labuuh-test --label "My Mac"`).
 - A second copy on the same Mac: `LBC_DATA_DIR=/tmp/pc2 LBC_MACHINE_ID=LBC-PC-ABCD-0002 python app.py`.
 
+**Looks:** the program opens in the **white theme** (a warm white page, white cards, one yellow main button). The small **Dark theme / White theme** button at the top right switches and is remembered on that computer. New Shipment is now one calm column of six steps (sender, recipient, packages, what is inside, price, payment) with the total and the **Save shipment** button always visible at the bottom; the carrier/tracking and payment parts open only when you need them.
+
 ### What to try (a 30-minute manual test; the UAT script `docs/UAT-SCRIPT.md` has the full list)
 1. Sign in as *Demo Counter* in window 1, register a shipment, pay more than it costs (see the change message), print the labels to a PDF, print them again (REPRINT needs a reason).
 2. In window 2 as *Demo Warehouse*: the shipment appears within a minute. Operations > Receive > Weigh and pack. Dispatch > New manifest > add > Seal > Hand over (type a wrong count first). Try to edit the carrier: locked.

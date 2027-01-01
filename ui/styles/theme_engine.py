@@ -5,30 +5,42 @@ from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import QMessageBox
 
 
+THEMES = {
+    "dark": dict(
+        BG_DARK="#0B132B", BG_CARD="#141E38", BG_INPUT="#0D1630", BG_SECONDARY="#1B2747", BG_HOVER="#26345A", BG_SELECTED="#10304A",
+        BORDER="#26345A", BORDER_LIGHT="#3E4E7A", BORDER_INPUT="#26345A", TEXT_PRIMARY="#FFFFFF", TEXT_SECONDARY="#94A3B8", TEXT_MUTED="#94A3B8", TEXT_DISABLED="#64748B",
+        ACCENT="#00E5FF", ON_ACCENT="#0B132B", PRIMARY="#00E5FF", PRIMARY_TEXT="#0B132B", SEGMENT_ON="#3E4E7A", SEGMENT_ON_TEXT="#FFFFFF",
+        SUCCESS="#10B981", WARNING="#F59E0B", DANGER="#F87171", DANGER_FILL="#DC2626"),
+    # the "white" theme: a warm off-white page, white cards, dark text, a yellow main button and teal for choices, like a parcel carrier's website
+    "light": dict(
+        BG_DARK="#FAF9F7", BG_CARD="#FFFFFF", BG_INPUT="#FFFFFF", BG_SECONDARY="#F1EEE9", BG_HOVER="#E7E2DB", BG_SELECTED="#E3F0F1",
+        BORDER="#DDD8D0", BORDER_LIGHT="#9A948B", BORDER_INPUT="#8A847C", TEXT_PRIMARY="#1F1A16", TEXT_SECONDARY="#625B53", TEXT_MUTED="#625B53", TEXT_DISABLED="#A29B92",
+        ACCENT="#1E6F78", ON_ACCENT="#FFFFFF", PRIMARY="#F5C542", PRIMARY_TEXT="#2A1D0C", SEGMENT_ON="#3A7F86", SEGMENT_ON_TEXT="#FFFFFF",
+        SUCCESS="#1E8E5A", WARNING="#A85E00", DANGER="#C62828", DANGER_FILL="#C62828"),
+}
+
+
 class Palette:
-    BG_DARK = "#0B132B"          # window
-    BG_CARD = "#141E38"          # panels
-    BG_INPUT = "#0D1630"         # boxes to type in, tiles
-    BG_SECONDARY = "#1B2747"     # ordinary buttons
-    BG_HOVER = "#26345A"
-    BG_SELECTED = "#10304A"
-    BORDER = "#26345A"
-    BORDER_LIGHT = "#3E4E7A"
-    TEXT_PRIMARY = "#FFFFFF"
-    TEXT_SECONDARY = "#94A3B8"
-    TEXT_MUTED = "#94A3B8"
-    TEXT_DISABLED = "#64748B"
-    ACCENT = "#00E5FF"
-    SUCCESS = "#10B981"
-    WARNING = "#F59E0B"
-    DANGER = "#F87171"
-    DANGER_FILL = "#DC2626"      # behind white text
+    """The colours in use. `set_theme("dark" | "light")` changes them all at once; call apply_theme(app) afterwards to repaint."""
+    name = "dark"
+
+
+def set_theme(name: str) -> str:
+    name = name if name in THEMES else "dark"
+    for key, value in THEMES[name].items():
+        setattr(Palette, key, value)
+    Palette.name = name
+    return name
+
+
+set_theme("dark")
 
 
 P = Palette
 ICONS = (Path(__file__).parent / "icons").as_posix()
 
-THEME_STYLESHEET = f"""
+def stylesheet() -> str:
+    return f"""
 QWidget {{ color: {P.TEXT_PRIMARY}; font-family: Arial, Helvetica, sans-serif; font-size: 13px; }}
 QMainWindow, QDialog, QMessageBox, QInputDialog {{ background-color: {P.BG_DARK}; }}
 QLabel, QCheckBox {{ background: transparent; }}
@@ -38,7 +50,9 @@ QToolTip {{ background-color: {P.BG_SECONDARY}; color: {P.TEXT_PRIMARY}; border:
 QFrame#panel {{ background-color: {P.BG_CARD}; border: 1px solid {P.BORDER}; border-radius: 12px; }}
 QFrame#card {{ background-color: {P.BG_INPUT}; border: 1px solid {P.BORDER}; border-radius: 10px; }}
 QFrame#line {{ background-color: {P.BORDER}; border: none; max-height: 1px; min-height: 1px; }}
-QLabel#heading {{ font-size: 16px; font-weight: bold; }}
+QLabel#heading {{ font-size: 17px; font-weight: bold; }}
+QLabel#step {{ font-size: 18px; font-weight: bold; }}
+QLabel#stepNumber {{ background-color: {P.SEGMENT_ON}; color: {P.SEGMENT_ON_TEXT}; border-radius: 13px; font-weight: bold; min-width: 26px; max-width: 26px; min-height: 26px; max-height: 26px; qproperty-alignment: AlignCenter; }}
 QLabel#caption {{ color: {P.TEXT_MUTED}; font-size: 12px; }}
 QLabel#hint {{ color: {P.WARNING}; font-size: 12px; }}
 QLabel#tag {{ color: {P.ACCENT}; font-size: 15px; font-weight: bold; }}
@@ -64,10 +78,10 @@ QStatusBar::item {{ border: none; }}
 
 /* Boxes to type in */
 QLineEdit, QTextEdit, QPlainTextEdit, QSpinBox, QDoubleSpinBox, QDateEdit, QComboBox {{
-    background-color: {P.BG_INPUT}; border: 1px solid {P.BORDER}; border-radius: 8px; font-size: 14px;
-    selection-background-color: {P.ACCENT}; selection-color: {P.BG_DARK};
+    background-color: {P.BG_INPUT}; border: 1px solid {P.BORDER_INPUT}; border-radius: 8px; font-size: 14px;
+    selection-background-color: {P.ACCENT}; selection-color: {P.ON_ACCENT};
 }}
-QLineEdit, QSpinBox, QDoubleSpinBox, QDateEdit, QComboBox {{ padding: 0 10px; min-height: 34px; }}
+QLineEdit, QSpinBox, QDoubleSpinBox, QDateEdit, QComboBox {{ padding: 0 10px; min-height: 38px; }}
 QTextEdit, QPlainTextEdit {{ padding: 8px; }}
 QLineEdit:focus, QTextEdit:focus, QPlainTextEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QDateEdit:focus,
 QComboBox:focus {{ border-color: {P.ACCENT}; }}
@@ -107,10 +121,11 @@ QPushButton:hover {{ background-color: {P.BG_HOVER}; }}
 QPushButton:focus {{ border-color: {P.ACCENT}; }}
 QPushButton:disabled {{ background-color: transparent; color: {P.TEXT_DISABLED}; }}
 QPushButton#primary {{
-    background-color: {P.ACCENT}; color: {P.BG_DARK}; border: 1px solid {P.ACCENT}; border-radius: 10px;
-    min-height: 42px; padding: 0; font-size: 16px;
+    background-color: {P.PRIMARY}; color: {P.PRIMARY_TEXT}; border: 1px solid {P.PRIMARY}; border-radius: 22px;
+    min-height: 44px; padding: 0 28px; font-size: 16px;
 }}
 QPushButton#primary:hover, QPushButton#primary:focus {{ border-color: {P.TEXT_PRIMARY}; }}
+QPushButton#primary:disabled {{ background-color: {P.BG_SECONDARY}; color: {P.TEXT_DISABLED}; border-color: {P.BORDER}; }}
 QPushButton#secondary {{
     background: transparent; color: {P.ACCENT}; border: 1px solid {P.ACCENT}; min-height: 34px; font-size: 14px;
 }}
@@ -137,13 +152,13 @@ QPushButton#segment {{
 }}
 QPushButton#segment:hover {{ color: {P.TEXT_PRIMARY}; }}
 QPushButton#segment:focus {{ border-color: {P.ACCENT}; }}
-QPushButton#segment:checked {{ background-color: {P.BORDER_LIGHT}; color: {P.TEXT_PRIMARY}; font-weight: bold; }}
+QPushButton#segment:checked {{ background-color: {P.SEGMENT_ON}; color: {P.SEGMENT_ON_TEXT}; font-weight: bold; }}
 QPushButton#chip {{
     background: transparent; border: 1px solid {P.BORDER}; border-radius: 14px; color: {P.TEXT_MUTED};
     min-height: 26px; padding: 0 14px; font-weight: normal; font-size: 12px;
 }}
 QPushButton#chip:hover, QPushButton#chip:focus {{ border-color: {P.ACCENT}; }}
-QPushButton#chip:checked {{ background-color: {P.TEXT_PRIMARY}; color: {P.BG_DARK}; border-color: {P.TEXT_PRIMARY}; }}
+QPushButton#chip:checked {{ background-color: {P.TEXT_PRIMARY}; color: {P.ON_ACCENT}; border-color: {P.TEXT_PRIMARY}; }}
 QPushButton#chip:disabled {{ color: {P.TEXT_DISABLED}; background: transparent; border-color: {P.BORDER}; }}
 QPushButton#tile {{
     background-color: {P.BG_INPUT}; border: 1px solid {P.BORDER}; border-radius: 10px; padding: 0; min-height: 70px;
@@ -177,8 +192,10 @@ QScrollBar::handle {{ background-color: {P.BORDER_LIGHT}; border-radius: 5px; mi
 """
 
 
-def apply_theme(app) -> None:
-    """The same drawing style and dark colours on Mac and Windows, whatever the computer's own theme is."""
+def apply_theme(app, theme: str = None) -> None:
+    """The same drawing style on Mac and Windows, whatever the computer's own theme is. `theme` ("dark" or "light") switches the colours first."""
+    if theme:
+        set_theme(theme)
     app.setStyle("Fusion")
     colors = QPalette()
     for role, color in (
@@ -186,17 +203,18 @@ def apply_theme(app) -> None:
             (QPalette.ColorRole.Base, P.BG_INPUT), (QPalette.ColorRole.AlternateBase, P.BG_CARD),
             (QPalette.ColorRole.Text, P.TEXT_PRIMARY), (QPalette.ColorRole.Button, P.BG_SECONDARY),
             (QPalette.ColorRole.ButtonText, P.TEXT_PRIMARY), (QPalette.ColorRole.Highlight, P.ACCENT),
-            (QPalette.ColorRole.HighlightedText, P.BG_DARK), (QPalette.ColorRole.PlaceholderText, P.TEXT_DISABLED),
+            (QPalette.ColorRole.HighlightedText, P.ON_ACCENT), (QPalette.ColorRole.PlaceholderText, P.TEXT_DISABLED),
             (QPalette.ColorRole.ToolTipBase, P.BG_SECONDARY), (QPalette.ColorRole.ToolTipText, P.TEXT_PRIMARY)):
         colors.setColor(role, QColor(color))
     for role in (QPalette.ColorRole.Text, QPalette.ColorRole.ButtonText, QPalette.ColorRole.WindowText):
         colors.setColor(QPalette.ColorGroup.Disabled, role, QColor(P.TEXT_DISABLED))
     app.setPalette(colors)
-    app.setStyleSheet(THEME_STYLESHEET)
+    app.setStyleSheet(stylesheet())
 
 
-def button_style(background: str, text: str = Palette.BG_DARK) -> str:
+def button_style(background: str, text: str = None) -> str:
     """The main button of a window, in the colour that suits what it does."""
+    text = text or Palette.PRIMARY_TEXT
     return (
         f"QPushButton {{ background-color: {background}; color: {text}; border: 1px solid {background}; }}"
         f"QPushButton:hover, QPushButton:focus {{ border-color: {Palette.TEXT_PRIMARY}; }}"

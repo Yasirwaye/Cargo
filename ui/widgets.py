@@ -4,10 +4,6 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLay
 from ui.styles.theme_engine import Palette
 
 PAGE_MARGIN, GAP = 10, 12
-COLOURS = {"SUCCESS": Palette.SUCCESS, "WARNING": Palette.WARNING, "WARNING_SOFT": "#FCD34D", "DANGER": Palette.DANGER,
-           "TEXT_MUTED": Palette.TEXT_MUTED, "ACCENT": Palette.ACCENT}
-
-
 def label(text: str, kind: str = "") -> QLabel:
     widget = QLabel(text)
     if kind:
@@ -49,7 +45,9 @@ def page_layout(page: QWidget) -> QVBoxLayout:
 
 
 def colour(widget: QLabel, name: str) -> None:
-    widget.setStyleSheet(f"color: {COLOURS.get(name, Palette.TEXT_MUTED)}; font-weight: bold;")
+    table = {"SUCCESS": Palette.SUCCESS, "WARNING": Palette.WARNING, "WARNING_SOFT": "#E0A800" if Palette.name == "light" else "#FCD34D", "DANGER": Palette.DANGER,
+             "TEXT_MUTED": Palette.TEXT_MUTED, "ACCENT": Palette.ACCENT}
+    widget.setStyleSheet(f"color: {table.get(name, Palette.TEXT_MUTED)}; font-weight: bold;")
 
 
 def row(*widgets) -> QHBoxLayout:

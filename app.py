@@ -106,7 +106,8 @@ def main() -> int:
     setup_logging()
     apply_theme(app)
     try:
-        ctx = AppContext(config.APP_DATA_DIR, machine_id=os.environ.get("LBC_MACHINE_ID") or None)       # LBC_MACHINE_ID: lets one laptop run several test "computers" (tools/demo.py)
+        ctx = AppContext(config.APP_DATA_DIR, machine_id=os.environ.get("LBC_MACHINE_ID") or None)
+        apply_theme(app, ctx.db.get_setting("theme") or "light")                                  # the white look is the default; the header button switches and remembers       # LBC_MACHINE_ID: lets one laptop run several test "computers" (tools/demo.py)
         problems = ctx.startup_checks()
         if not ctx.enrolled and os.environ.get("LBC_ENROL_CODE"):                                      # test aid only: skips typing the one-time code
             ctx.enroll(config.SERVER_URL, os.environ["LBC_ENROL_CODE"])

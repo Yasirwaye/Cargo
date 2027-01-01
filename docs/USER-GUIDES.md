@@ -2,6 +2,9 @@
 
 Everyone: sign in with your own name and PIN. Never share your PIN. Tabs you do not see are not for your role. The header shows the sync state; "Offline, N waiting" is fine (see the offline card).
 
+## The look
+The program opens white. The button at the top right (**Dark theme** / **White theme**) switches the look on that computer and remembers it. New Shipment is six short steps in one column; the total and **Save shipment** stay at the bottom.
+
 ## Counter staff
 - **New Shipment**: pick or type the sender, the recipient, each package's weight and size, charges in KES (or USD), payment if paid now. *Save shipment*. If the customer pays more than is due, the payment screen says how much **change to give back** and in which currency.
 - **Shipments**: search; open one to add a payment, a charge, a package, edit notes, set carrier and tracking after booking on the carrier's website, and **Print**: labels (one per package, plus a master label), consignment note (two copies), invoice, receipt. Printing the same thing again is a **REPRINT**: you give a reason and the page is marked.

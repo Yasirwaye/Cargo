@@ -4,7 +4,7 @@ from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtCore import QTimer, Signal
-from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QLabel, QMainWindow, QTabWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QFileDialog, QHBoxLayout, QLabel, QMainWindow, QTabWidget, QVBoxLayout, QWidget
 
 import config
 from licensing.export import export_all
@@ -12,7 +12,7 @@ from sync import problems
 from sync.cycle import CycleResult, describe
 from sync.engine import RULES
 from ui.lock_notice import LockNotice
-from ui.styles.theme_engine import Palette, show_error, show_info
+from ui.styles.theme_engine import Palette, apply_theme, show_error, show_info
 from ui.tabs.balances_tab import BalancesTab
 from ui.tabs.customers_tab import CustomersTab
 from ui.tabs.dayclose_tab import DayCloseTab
@@ -61,6 +61,9 @@ class MainWindow(QMainWindow):
         header.addStretch()
         for widget in (self.user_label, self.clock_label, self.sync_text, self.refused_label, self.licence_label):
             header.addWidget(widget)
+        self.theme_button = button("", self.toggle_theme, "quiet")
+        self.theme_button.setToolTip("Switch between the white and the dark look. Remembered on this computer.")
+        header.addWidget(self.theme_button)
         self.sign_out_button = button("Sign out", self.sign_out, "quiet")
         header.addWidget(self.sign_out_button)
         layout.addLayout(header)
@@ -84,6 +87,7 @@ class MainWindow(QMainWindow):
         self._clock.timeout.connect(self._tick)
         self._clock.start(1000)
         self._tick()
+        self._theme_button_text()
         self.set_user(None)
         self.refresh_licence()
 
@@ -174,6 +178,18 @@ class MainWindow(QMainWindow):
                 self._place_lock()
         self.server_restore_notice()
 
+    def toggle_theme(self) -> None:
+        """White <-> dark look, remembered on this computer (the setting `theme`)."""
+        new = "dark" if Palette.name == "light" else "light"
+        apply_theme(QApplication.instance(), new)
+        self.ctx.db.set_setting("theme", new)
+        self._theme_button_text()
+        self.refresh_licence()
+        self._refresh_current()
+
+    def _theme_button_text(self) -> None:
+        self.theme_button.setText("Dark theme" if Palette.name == "light" else "White theme")
+
     def server_restore_notice(self) -> None:
         """If the server's database was rebuilt from a backup, say so until a manager has dealt with it (Management > Re-send all my data)."""
         with self.ctx.db.get_db() as conn:
@@ -184,8 +200,8 @@ class MainWindow(QMainWindow):
 
     def _banner(self, text: str, background: str) -> None:
         self.banner.setText(text)
-        self.banner.setStyleSheet(f"background-color: {background}; color: {Palette.BG_DARK if background == Palette.WARNING else Palette.TEXT_PRIMARY}; "
-                                  f"padding: 6px 12px; border-radius: 6px; font-weight: bold;")
+        fill, ink = ("#F5C542", "#1F1A16") if background == Palette.WARNING else (background, "#FFFFFF")          # a yellow warning with dark text, a red one with white text, in both themes
+        self.banner.setStyleSheet(f"background-color: {fill}; color: {ink}; padding: 6px 12px; border-radius: 6px; font-weight: bold;")
         self.banner.show()
 
     def _place_lock(self) -> None:

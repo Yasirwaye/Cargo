@@ -1,5 +1,6 @@
-from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QCheckBox, QComboBox, QDoubleSpinBox, QGridLayout, QLineEdit, QListWidget, QPlainTextEdit, QScrollArea, QTableWidget, QWidget
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLineEdit, QListWidget, QPlainTextEdit, QScrollArea, QTableWidget,
+                               QVBoxLayout, QWidget)
 
 import config
 from database.queries import customers, money, payments, rates, reference, shipments
@@ -16,84 +17,130 @@ class NewShipmentTab(QWidget):
         super().__init__()
         self.ctx, self.window = ctx, window
         self.customer_id = None
-        outer = page_layout(self)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QScrollArea.Shape.NoFrame)
-        body = QWidget()
-        grid = QGridLayout(body)
-        grid.setSpacing(12)
-        scroll.setWidget(body)
-        outer.addWidget(scroll)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        page = QWidget()
+        centre = QHBoxLayout(page)                                  # one calm column in the middle of the page, like a checkout
+        centre.setContentsMargins(10, 14, 10, 14)
+        column = QWidget()
+        column.setMaximumWidth(880)
+        column.setMinimumWidth(560)
+        stack = QVBoxLayout(column)
+        stack.setContentsMargins(0, 0, 0, 0)
+        stack.setSpacing(16)
+        centre.addStretch(1)
+        centre.addWidget(column, 100)
+        centre.addStretch(1)
+        scroll.setWidget(page)
+        outer.addWidget(scroll, 1)
+        stack.addWidget(label("New shipment", "shop"))
+        stack.addWidget(label("Six short steps. Nothing is sent anywhere until you press Save, and it works without internet.", "caption"))
 
-        # --- who is sending ---
-        frame, box = panel("1. Sender (the customer)")
+        def step(number: int, title: str, hint: str = ""):
+            frame, box = panel()
+            box.setSpacing(12)
+            header = QHBoxLayout()
+            circle = label(str(number), "stepNumber")
+            header.addWidget(circle)
+            header.addWidget(label(title, "step"))
+            header.addStretch()
+            box.addLayout(header)
+            if hint:
+                box.addWidget(label(hint, "caption"))
+            stack.addWidget(frame)
+            return frame, box
+
+        # --- 1 who is sending ---
+        _, box = step(1, "Who is sending it?", "Find the customer, or type a new one.")
         self.search = QLineEdit()
         self.search.setPlaceholderText("Search by name or phone")
         self.search.textChanged.connect(self.find_customers)
         self.matches = QListWidget()
-        self.matches.setMaximumHeight(90)
+        self.matches.setMaximumHeight(96)
+        self.matches.hide()                                          # shown only when the search finds someone
         self.matches.itemClicked.connect(self.pick_customer)
         self.chosen = label("No customer chosen", "caption")
         self.new_name, self.new_phone = QLineEdit(), QLineEdit()
-        self.new_name.setPlaceholderText("or a new customer: name")
-        self.new_phone.setPlaceholderText("phone")
+        self.new_name.setPlaceholderText("New customer: name")
+        self.new_phone.setPlaceholderText("Phone")
         self.new_phone.textChanged.connect(self.warn_duplicate)
         self.duplicate = label("", "hint")
         self.duplicate.setWordWrap(True)
-        for widget in (self.search, self.matches, self.chosen, self.new_name, self.new_phone, self.duplicate):
-            box.addWidget(widget)
-        grid.addWidget(frame, 0, 0)
+        box.addWidget(self.search)
+        box.addWidget(self.matches)
+        box.addWidget(self.chosen)
+        box.addLayout(row(self.new_name, self.new_phone))
+        box.addWidget(self.duplicate)
 
-        # --- recipient ---
-        frame, box = panel("2. Recipient")
+        # --- 2 where is it going ---
+        _, box = step(2, "Where is it going?")
         self.r_name, self.r_phone, self.r_address, self.r_city = QLineEdit(), QLineEdit(), QLineEdit(), QLineEdit()
-        for edit, hint in ((self.r_name, "Name"), (self.r_phone, "Phone"), (self.r_address, "Address"), (self.r_city, "City")):
+        for edit, hint in ((self.r_name, "Recipient's name"), (self.r_phone, "Recipient's phone"), (self.r_address, "Address"), (self.r_city, "City")):
             edit.setPlaceholderText(hint)
-            box.addWidget(edit)
         self.r_country = QComboBox()
         self.r_country.setEditable(True)
         self.r_country.addItems(COUNTRIES)
         self.r_country.setCurrentIndex(-1)
         self.r_country.lineEdit().setPlaceholderText("Country")
-        box.addWidget(self.r_country)
-        grid.addWidget(frame, 0, 1)
+        box.addLayout(row(self.r_name, self.r_phone))
+        box.addWidget(self.r_address)
+        box.addLayout(row(self.r_city, self.r_country))
 
-        # --- packages ---
-        frame, box = panel("3. Packages")
+        # --- 3 packages ---
+        _, box = step(3, "Packages", "Weigh and measure each package. The billed weight is worked out for you.")
         self.packages = QTableWidget(0, 6)
-        self.packages.setHorizontalHeaderLabels(["Weight (kg)", "Length (cm)", "Width (cm)", "Height (cm)", "What is inside", "Fragile"])
+        self.packages.setHorizontalHeaderLabels(["Weight", "Length", "Width", "Height", "What is inside", "Fragile"])
         self.packages.verticalHeader().hide()
-        self.packages.setMinimumHeight(150)
+        self.packages.verticalHeader().setDefaultSectionSize(48)
+        self.packages.setShowGrid(False)
         self.packages.horizontalHeader().setStretchLastSection(False)
-        self.packages.setColumnWidth(4, 220)
+        self.packages.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.packages.horizontalHeader().setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
+        self.packages.horizontalHeader().setSectionResizeMode(5, QHeaderView.ResizeMode.ResizeToContents)
+        self.packages.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         box.addWidget(self.packages)
         self.chargeable = label("", "caption")
+        self.chargeable.setWordWrap(True)
         box.addWidget(self.chargeable)
-        box.addLayout(row(button("Add package", self.add_package, "secondary"), button("Remove last", self.remove_package, "quiet"), 1))
-        grid.addWidget(frame, 1, 0, 1, 2)
+        box.addLayout(row(button("+ Add another package", self.add_package, "secondary"), button("Remove last", self.remove_package, "quiet"), 1))
         self.add_package()
 
-        # --- contents and carrier ---
-        frame, box = panel("4. Contents and carrier")
+        # --- 4 what is inside ---
+        _, box = step(4, "What is inside?")
         self.categories = {}
         self.category = QComboBox()
+        self.category.setPlaceholderText("What kind of goods? (choose one)")
         self.category.currentTextChanged.connect(self.category_warning)
         self.warning = label("", "hint")
         self.warning.setWordWrap(True)
+        self.notes = QPlainTextEdit()
+        self.notes.setPlaceholderText("Notes (optional)")
+        self.notes.setMaximumHeight(64)
+        self.booked = QCheckBox("The carrier is already booked: I have the tracking number")
         self.carrier = QComboBox()
         self.carrier.setEditable(True)
+        self.carrier.lineEdit().setPlaceholderText("Carrier")
         self.tracking = QLineEdit()
-        self.tracking.setPlaceholderText("Tracking number (when booked)")
-        self.notes = QPlainTextEdit()
-        self.notes.setPlaceholderText("Notes")
-        self.notes.setMaximumHeight(60)
-        for widget in (self.category, self.warning, label("Carrier (leave empty until it is booked on the carrier's website)", "caption"), self.carrier, self.tracking, self.notes):
+        self.tracking.setPlaceholderText("Tracking number")
+        self.carrier_box = QWidget()
+        inner = QHBoxLayout(self.carrier_box)
+        inner.setContentsMargins(0, 0, 0, 0)
+        inner.addWidget(self.carrier)
+        inner.addWidget(self.tracking)
+        self.carrier_box.hide()
+        self.booked.toggled.connect(self.carrier_box.setVisible)
+        self.carrier.currentTextChanged.connect(lambda text: self.booked.setChecked(True) if text.strip() else None)
+        self.tracking.textChanged.connect(lambda text: self.booked.setChecked(True) if text.strip() else None)
+        for widget in (self.category, self.warning, self.notes, self.booked, self.carrier_box):
             box.addWidget(widget)
-        grid.addWidget(frame, 2, 0)
 
-        # --- charges ---
-        frame, box = panel("5. Charges")
+        # --- 5 price ---
+        _, box = step(5, "Price", "Leave a line empty if it does not apply.")
         self.currency = QComboBox()
         for code in config.CURRENCIES:
             self.currency.addItem(code)
@@ -101,16 +148,19 @@ class NewShipmentTab(QWidget):
         self.currency.currentTextChanged.connect(self.refresh_total)
         self.charges = {kind: QLineEdit() for kind in ("freight", "packaging", "insurance", "discount")}
         box.addLayout(row(label("Currency", "caption"), self.currency, 1))
-        for kind, edit in self.charges.items():
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(12)
+        grid.setVerticalSpacing(4)
+        for n, (kind, edit) in enumerate(self.charges.items()):
             edit.setPlaceholderText("0.00")
             edit.textChanged.connect(self.refresh_total)
-            box.addLayout(row(label(kind.title() + (" (enter as a positive number)" if kind == "discount" else ""), "caption"), edit))
-        self.total = label("", "total")
-        box.addWidget(self.total)
-        grid.addWidget(frame, 2, 1)
+            grid.addWidget(label(kind.title() + (" (type it as a positive number)" if kind == "discount" else ""), "caption"), (n // 2) * 2, n % 2)
+            grid.addWidget(edit, (n // 2) * 2 + 1, n % 2)
+        box.addLayout(grid)
 
-        # --- payment now ---
-        frame, box = panel("6. Payment now (optional)")
+        # --- 6 payment ---
+        _, box = step(6, "Payment")
+        self.pay_now = QCheckBox("The customer pays now")
         self.pay_amount = QLineEdit()
         self.pay_amount.setPlaceholderText("Amount received")
         self.pay_currency = QComboBox()
@@ -122,15 +172,33 @@ class NewShipmentTab(QWidget):
         self.pay_rate = QLineEdit(rates.current(ctx.db).get("rate", ctx.db.get_setting("last_usd_in_kes")))
         self.pay_rate.setPlaceholderText("Today's rate: KES for 1 USD (only when paying in the other currency)")
         self.rate_note = label(rates.describe(ctx.db), "caption")
-        box.addLayout(row(self.pay_amount, self.pay_currency))
+        self.pay_box = QWidget()
+        inner = QVBoxLayout(self.pay_box)
+        inner.setContentsMargins(0, 0, 0, 0)
+        inner.setSpacing(10)
+        inner.addLayout(row(self.pay_amount, self.pay_currency))
         for widget in (self.pay_method, self.pay_ref, self.pay_rate, self.rate_note):
-            box.addWidget(widget)
-        grid.addWidget(frame, 3, 0, 1, 2)
+            inner.addWidget(widget)
+        self.pay_box.hide()
+        self.pay_now.toggled.connect(self.pay_box.setVisible)
+        self.pay_amount.textChanged.connect(lambda text: self.pay_now.setChecked(True) if text.strip() else None)
+        box.addWidget(self.pay_now)
+        box.addWidget(self.pay_box)
+        stack.addStretch(1)
 
+        # --- the bar at the bottom: the total and the one button that matters ---
+        bar = QFrame()
+        bar.setObjectName("panel")
+        bar_layout = QHBoxLayout(bar)
+        bar_layout.setContentsMargins(18, 10, 18, 10)
+        self.total = label("", "total")
         self.message = label("", "hint")
         self.message.setWordWrap(True)
-        outer.addWidget(self.message)
-        outer.addLayout(row(button("Save shipment", self.save, "primary"), button("Clear", self.clear, "quiet"), 1))
+        bar_layout.addWidget(self.total)
+        bar_layout.addWidget(self.message, 1)
+        bar_layout.addWidget(button("Clear", self.clear, "quiet"))
+        bar_layout.addWidget(button("Save shipment", self.save, "primary"))
+        outer.addWidget(bar)
         self.load_lists()
         self.refresh_total()
 
@@ -141,6 +209,7 @@ class NewShipmentTab(QWidget):
             for c in customers.search(self.ctx.db, text, 8):
                 item = self.matches.addItem(f"{c['name']}   {c['phone'] or ''}")
                 self.matches.item(self.matches.count() - 1).setData(256, c["id"])
+        self.matches.setVisible(self.matches.count() > 0)
 
     def pick_customer(self, item) -> None:
         self.customer_id = item.data(256)
@@ -159,15 +228,24 @@ class NewShipmentTab(QWidget):
         for c in range(4):
             box = QDoubleSpinBox()
             box.setDecimals(2 if c == 0 else 1)
+            box.setSuffix(" kg" if c == 0 else " cm")
+            box.setButtonSymbols(QDoubleSpinBox.ButtonSymbols.NoButtons)                # plain boxes with the unit inside, like a checkout form
             box.setRange(0, 5000)
             box.valueChanged.connect(self.refresh_weights)
             self.packages.setCellWidget(r, c, box)
         self.packages.setCellWidget(r, 4, QLineEdit())
         self.packages.setCellWidget(r, 5, QCheckBox())
+        self._fit_packages()
+
+    def _fit_packages(self) -> None:
+        height = self.packages.horizontalHeader().height() + 8 + 48 * self.packages.rowCount()
+        self.packages.setMinimumHeight(height)
+        self.packages.setMaximumHeight(height)
 
     def remove_package(self) -> None:
         if self.packages.rowCount() > 1:
             self.packages.removeRow(self.packages.rowCount() - 1)
+            self._fit_packages()
             self.refresh_weights()
 
     def package_specs(self) -> list:
@@ -206,7 +284,7 @@ class NewShipmentTab(QWidget):
     def load_lists(self) -> None:
         """Carriers, categories and payment methods are the managers' editable lists (kept as they are when the page is refreshed)."""
         self.categories = reference.categories(self.ctx.db)
-        for box, entries in ((self.category, [("", None)] + [(n, n) for n in self.categories]), (self.carrier, [("", None)] + [(n, n) for n in reference.carriers(self.ctx.db)]),
+        for box, entries in ((self.category, [(n, n) for n in self.categories]), (self.carrier, [(n, n) for n in reference.carriers(self.ctx.db)]),
                              (self.pay_method, [(n, c) for c, n in reference.payment_methods(self.ctx.db).items()])):
             keep_text, keep_data = box.currentText(), box.currentData()
             box.blockSignals(True)
@@ -214,7 +292,9 @@ class NewShipmentTab(QWidget):
             for text, data in entries:
                 box.addItem(text, data)
             index = box.findData(keep_data) if keep_data is not None else box.findText(keep_text)
-            box.setCurrentIndex(index if index >= 0 else 0)
+            box.setCurrentIndex(index if index >= 0 else (0 if box is self.pay_method else -1))       # goods and carrier start unchosen, with a hint showing
+            if index < 0 and box is self.carrier:
+                box.setEditText("")
             box.blockSignals(False)
         self.category_warning(self.category.currentText())
 
@@ -259,14 +339,18 @@ class NewShipmentTab(QWidget):
         for edit in (self.search, self.new_name, self.new_phone, self.r_name, self.r_phone, self.r_address, self.r_city, self.tracking, self.pay_amount, self.pay_ref, *self.charges.values()):
             edit.clear()
         self.matches.clear()
+        self.matches.hide()
         self.chosen.setText("No customer chosen")
         self.r_country.setCurrentIndex(-1)
-        self.category.setCurrentIndex(0)
-        self.carrier.setCurrentIndex(0)
+        self.category.setCurrentIndex(-1)
+        self.carrier.setCurrentIndex(-1)
+        self.carrier.setEditText("")
         self.notes.clear()
         self.packages.setRowCount(0)
         self.add_package()
         self.currency.setCurrentText(config.DEFAULT_CURRENCY)
+        self.booked.setChecked(False)                      # the optional parts fold away again
+        self.pay_now.setChecked(False)
         self.refresh_total()
         self.refresh_weights()
 
