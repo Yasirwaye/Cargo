@@ -2,6 +2,8 @@
 import { isLocked } from "./auth.js";
 import { b64u, enc, json, nairobiToday, nowIso, sha256hex, toB64 } from "./lib.js";
 
+const toHex = (bytes) => [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
+
 export const viewerHash = (env, id, pin) => sha256hex(`${id}:${pin}:${env.VIEWER_SECRET}`);
 
 async function hmacKey(env) {
@@ -44,10 +46,38 @@ const BALANCE = `(COALESCE((SELECT SUM(amount_minor) FROM shipment_charges WHERE
   + COALESCE((SELECT SUM(applied_in_shipment_ccy_minor) FROM cash_exchanges WHERE shipment_id = s.id AND kind = 'change_given'), 0))`;
 
 export async function viewer(env, request, url) {
-  if (request.method !== "GET" && url.pathname !== "/api/v1/view/login") return json(405, { message: "The phone viewer can only read." });
+  if (request.method !== "GET" && !["/api/v1/view/login", "/api/v1/view/salt"].includes(url.pathname)) return json(405, { message: "The phone viewer can only read." });
+  if (url.pathname === "/api/v1/view/salt") {                       // step one of signing in with an email: the salt, so the phone can hash the password itself (the password never travels)
+    let parsed;
+    try { parsed = await request.json(); } catch (error) { return json(400, { message: "That request is not valid." }); }
+    const email = String(parsed?.email ?? "").trim().toLowerCase();
+    const user = await env.DB.prepare("SELECT pin_hash FROM users WHERE lower(email) = ?1 AND status = 'active' AND pin_hash <> ''").bind(email).first();
+    const fake = toHex(new Uint8Array(await crypto.subtle.sign("HMAC", await hmacKey(env), enc.encode("salt:" + email)))).slice(0, 32);    // an unknown email gets a steady made-up salt, so nobody can list who has an account
+    return json(200, { salt: user ? user.pin_hash.split("$")[0] : fake, iterations: 200000 });
+  }
   if (url.pathname === "/api/v1/view/login") {
     let parsed;
     try { parsed = await request.json(); } catch (error) { return json(400, { message: "That request is not valid." }); }
+    if (parsed?.email) {                                             // staff: the same email and password as the program
+      const email = String(parsed.email).trim().toLowerCase();
+      const user = await env.DB.prepare("SELECT * FROM users WHERE lower(email) = ?1 AND status = 'active' AND approval = 'approved' AND pin_hash <> ''").bind(email).first();
+      const wrong = json(401, { message: "The email or the password is not right." });
+      if (!user) return wrong;
+      const state = (await env.DB.prepare("SELECT * FROM phone_logins WHERE user_id = ?1").bind(user.id).first()) || { failed_attempts: 0, locked_until: null };
+      if (state.locked_until && state.locked_until > nowIso()) return json(429, { message: "Too many wrong tries. Try again in 15 minutes." });
+      const expected = user.pin_hash.split("$")[1] || "";
+      const proof = String(parsed.proof ?? "");
+      let diff = expected.length ^ proof.length;
+      for (let i = 0; i < expected.length; i++) diff |= expected.charCodeAt(i) ^ (proof.charCodeAt(i) || 0);
+      if (diff !== 0) {
+        const fails = state.failed_attempts + 1;
+        await env.DB.prepare("INSERT INTO phone_logins (user_id, failed_attempts, locked_until) VALUES (?1,?2,?3) ON CONFLICT(user_id) DO UPDATE SET failed_attempts = ?2, locked_until = ?3")
+          .bind(user.id, fails, fails >= 5 ? new Date(Date.now() + 900000).toISOString().replace(/\.\d+Z$/, "Z") : null).run();
+        return wrong;
+      }
+      await env.DB.prepare("DELETE FROM phone_logins WHERE user_id = ?1").bind(user.id).run();
+      return json(200, { token: await makeToken(env, "u:" + user.id), name: user.name });
+    }
     const { viewer_id: id, pin } = parsed || {};
     const row = await env.DB.prepare("SELECT * FROM viewers WHERE id = ?1 AND status = 'ACTIVE'").bind(id || "").first();
     if (!row) return json(401, { message: "Wrong viewer or PIN." });
@@ -62,19 +92,21 @@ export async function viewer(env, request, url) {
   }
   const who = await readToken(env, request);
   if (!who) return json(401, { message: "Sign in again." });
-  const [meRows, tenantRows, deviceRows] = await env.DB.batch([
-    env.DB.prepare("SELECT * FROM viewers WHERE id = ?1 AND status = 'ACTIVE'").bind(who.viewer),
-    env.DB.prepare("SELECT t.* FROM tenants t JOIN viewers v ON v.tenant_id = t.id WHERE v.id = ?1").bind(who.viewer),
-    env.DB.prepare("SELECT d.device_id, d.status, d.label, d.app_version, d.last_sync_at, l.status AS lic_status, l.expires_at, l.grace_days, l.lock_level FROM devices d JOIN viewers v ON v.tenant_id = d.tenant_id AND v.branch_id = d.branch_id LEFT JOIN licenses l ON l.device_id = d.device_id WHERE v.id = ?1").bind(who.viewer)]);
-  const me = meRows.results[0];
-  if (!me) return json(401, { message: "Sign in again." });                 // a viewer who is switched off is cut off at the next request
+  const isStaff = String(who.viewer).startsWith("u:");                      // a staff member signed in with email and password, or an old-style phone viewer
+  const me = isStaff
+    ? await env.DB.prepare("SELECT id, tenant_id, branch_id, name FROM users WHERE id = ?1 AND status = 'active' AND approval = 'approved'").bind(who.viewer.slice(2)).first()
+    : await env.DB.prepare("SELECT * FROM viewers WHERE id = ?1 AND status = 'ACTIVE'").bind(who.viewer).first();
+  if (!me) return json(401, { message: "Sign in again." });                 // someone switched off is cut off at the next request
+  const [tenantRows, deviceRows] = await env.DB.batch([
+    env.DB.prepare("SELECT * FROM tenants WHERE id = ?1").bind(me.tenant_id),
+    env.DB.prepare("SELECT d.device_id, d.status, d.label, d.app_version, d.last_sync_at, l.status AS lic_status, l.expires_at, l.grace_days, l.lock_level FROM devices d LEFT JOIN licenses l ON l.device_id = d.device_id WHERE d.tenant_id = ?1 AND d.branch_id = ?2").bind(me.tenant_id, me.branch_id)]);
   const licence = licenceOf(tenantRows.results[0], deviceRows.results);
   if (licence.features.viewer === false) return json(403, { message: "The phone viewer is switched off for this company.", switched_off: true });
   if (licence.locked && licence.level === "B") return json(403, { locked: true, message: licence.message });
   const reply = (body) => json(200, { ...body, licence: { locked: licence.locked, level: licence.level, message: licence.message, paid_until: licence.paid_until }, as_of: nowIso() });
   const scope = [me.tenant_id, me.branch_id];
 
-  if (url.pathname === "/api/v1/view/refresh") return json(200, { token: await makeToken(env, me.id), name: me.name });       // keeps an open page signed in while it is being used
+  if (url.pathname === "/api/v1/view/refresh") return json(200, { token: await makeToken(env, who.viewer), name: me.name });       // keeps an open page signed in while it is being used
   if (url.pathname === "/api/v1/view/overview") {                             // the front page: status counts, what is owed per currency, today
     const since = startOfTodayUtc();
     const [counts, owed, received, created, exchanges] = await env.DB.batch([

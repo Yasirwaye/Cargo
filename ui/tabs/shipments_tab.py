@@ -1,5 +1,5 @@
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QComboBox, QLineEdit, QScrollArea, QSplitter, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QSizePolicy, QHeaderView, QComboBox, QLineEdit, QScrollArea, QSplitter, QVBoxLayout, QWidget
 
 from database.queries import attachments, invoices, manifests, reference, shipments
 from database.queries.permissions import NotAllowed
@@ -27,19 +27,24 @@ class ShipmentsTab(QWidget):
             self.status.addItem(name, code)
         self.status.currentIndexChanged.connect(self.refresh)
         layout.addLayout(row(self.search, self.status))
-        split = QSplitter(Qt.Orientation.Horizontal)
+        split = self.split = QSplitter(Qt.Orientation.Horizontal)
+        self._sized = False
         self.list = make_table(["Reference", "Customer", "To", "Status", "Balance", "Date"], [170, 140, 130, 100, 110, 130])
         self.list.itemSelectionChanged.connect(self.show_selected)
         split.addWidget(self.list)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.detail = QWidget()
         self.detail_layout = QVBoxLayout(self.detail)
         self.detail_layout.setContentsMargins(6, 0, 0, 0)
         scroll.setWidget(self.detail)
         split.addWidget(scroll)
         split.setChildrenCollapsible(False)
+        for side in (self.list, scroll):                      # neither side asks for room: the page is shared 3 to 2, whatever the tables contain
+            side.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
+        self.list.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         split.setStretchFactor(0, 3)
         split.setStretchFactor(1, 2)
         self.detail_pane = scroll
@@ -47,12 +52,22 @@ class ShipmentsTab(QWidget):
         self.show_detail(None)
 
     # ---- the list --------------------------------------------------------------------------------------------
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        if not self._sized:                                   # the list takes the left 55 percent and the detail the right 45, like the design
+            self._sized = True
+            width = max(self.split.width(), 900)
+            self.split.setSizes([width * 11 // 20, width * 9 // 20])
+
     def refresh(self) -> None:
         keep = self.current
         rows = shipments.list_shipments(self.ctx.db, self.search.text(), self.status.currentData())
         fill_table(self.list, [[s["ref"], s["customer"] or "", f"{s['recipient'] or ''} ({s['destination_country']})", STATUS_NAMES.get(s["status"], s["status"]),
                                 money(s["balance"], s["currency"]), when(s["created_at"])[:11]] for s in rows], right_aligned=(4,), ids=[s["id"] for s in rows])
         found = next((r for r in range(self.list.rowCount()) if self.list.item(r, 0).data(Qt.ItemDataRole.UserRole) == keep), None) if keep else None
+        if found is None and self.list.rowCount():                      # the first one is shown, so the page is never half empty
+            found = 0
+            keep = self.list.item(0, 0).data(Qt.ItemDataRole.UserRole)
         if found is not None:
             self.list.blockSignals(True)
             self.list.selectRow(found)
@@ -73,7 +88,6 @@ class ShipmentsTab(QWidget):
     # ---- the detail ------------------------------------------------------------------------------------------
     def show_detail(self, shipment_id) -> None:
         self.current = shipment_id
-        self.detail_pane.setVisible(bool(shipment_id))        # the list uses the whole page until a shipment is chosen
         while self.detail_layout.count():
             item = self.detail_layout.takeAt(0)
             if item.widget():

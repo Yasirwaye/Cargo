@@ -121,14 +121,14 @@ class HomeTab(QWidget):
         box.addWidget(label("Recent shipments", "heading"))
         self.recent = make_table(["Reference", "Customer", "To", "Status", "Balance"], [160, 110, 110, 90, 90])
         self.recent.setAlternatingRowColors(True)
-        self.recent.setMinimumHeight(260)
+        self.recent.setMinimumHeight(220)
         self.recent.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.recent.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         self.recent.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.recent.itemDoubleClicked.connect(lambda item: self.open_shipment(item))
         box.addWidget(self.recent)
         box.addWidget(label("Double-click a line to open it.", "caption"))
-        left.addWidget(recent)
+        left.addWidget(recent, 1)
         chart = QFrame()
         chart.setObjectName("panel")
         box = QVBoxLayout(chart)
@@ -142,12 +142,10 @@ class HomeTab(QWidget):
         self.actions = QVBoxLayout(self.actions_frame)
         self.actions.setContentsMargins(16, 12, 16, 14)
         self.actions.setSpacing(8)
-        right.addWidget(self.actions_frame)
-        right.addStretch(1)
+        right.addWidget(self.actions_frame, 1)
         columns.addLayout(left, 3)
         columns.addLayout(right, 2)
-        layout.addLayout(columns)
-        layout.addStretch(1)
+        layout.addLayout(columns, 1)                                # the two columns take the rest of the page height, to the bottom
         self.recent_ids = []
 
     def open_shipment(self, item) -> None:
@@ -211,3 +209,4 @@ class HomeTab(QWidget):
         for tab, text, kind in wanted:
             if tab in self.window.pages:
                 self.actions.addWidget(button(text, lambda _=None, t=tab: self.window.go(t), kind))
+        self.actions.addStretch(1)

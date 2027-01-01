@@ -46,10 +46,17 @@ async function call(path,opts){const r=await fetch("/api/v1/view/"+path,{...opts
  return j}
 function signOut(message){token="";sessionStorage.removeItem("lbv_token");render(message)}
 function shell(on){for(const id of["out","refresh"])$(id).hidden=!on;$("nav").hidden=!on;$("banner").hidden=true}
-function login(message){shell(false);$("updated").textContent="";const id=h("input",{placeholder:"Viewer name",autocomplete:"username",autocapitalize:"none"}),pin=h("input",{placeholder:"PIN",type:"password",inputmode:"numeric",autocomplete:"current-password"}),say=h("div",{class:"bad"},message||"");
- const go=h("button",{class:"go",onclick:async()=>{say.textContent="";try{const j=await call("login",{method:"POST",body:JSON.stringify({viewer_id:id.value.trim(),pin:pin.value})});token=j.token;name=j.name||"";
-  sessionStorage.setItem("lbv_token",token);sessionStorage.setItem("lbv_name",name);render()}catch(e){say.textContent=e.message}}},"Sign in");
- $("main").replaceChildren(h("div",{class:"card"},h("h3",{},"Read-only view of your branch"),"Sign in with the viewer name and PIN you were given. You can look at shipments and totals here; nothing can be changed from this page."),id,pin,go,say)}
+const POST=body=>({method:"POST",body:JSON.stringify(body)});
+const hex=u=>[...new Uint8Array(u)].map(x=>x.toString(16).padStart(2,"0")).join(""),unhex=t=>Uint8Array.from(t.match(/../g)||[],x=>parseInt(x,16));
+async function derive(password,saltHex,rounds){const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(password),"PBKDF2",false,["deriveBits"]);
+ return hex(await crypto.subtle.deriveBits({name:"PBKDF2",hash:"SHA-256",salt:unhex(saltHex),iterations:rounds},key,256))}
+function login(message){shell(false);$("updated").textContent="";const id=h("input",{placeholder:"Email address",type:"email",autocomplete:"username",autocapitalize:"none",autocorrect:"off"}),pin=h("input",{placeholder:"Password",type:"password",autocomplete:"current-password"}),say=h("div",{class:"bad"},message||"");
+ const go=h("button",{class:"go",onclick:async()=>{say.textContent="";go.disabled=true;try{const who=id.value.trim();let j;
+  if(who.includes("@")){const s=await call("salt",POST({email:who}));j=await call("login",POST({email:who,proof:await derive(pin.value,s.salt,s.iterations)}))}      // the password is hashed here; only the result is sent
+  else j=await call("login",POST({viewer_id:who,pin:pin.value}));
+  token=j.token;name=j.name||"";sessionStorage.setItem("lbv_token",token);sessionStorage.setItem("lbv_name",name);render()}catch(e){say.textContent=e.message}finally{go.disabled=false}}},"Sign in");
+ pin.onkeydown=e=>{if(e.key==="Enter")go.click()};
+ $("main").replaceChildren(h("div",{class:"card"},h("h3",{},"Read-only view of your branch"),"Sign in with the same email and password you use in the program. You can look at shipments and totals here; nothing can be changed from this page."),id,pin,go,say)}
 function nav(){const tabs=[["today","Today"],["find","Find"],["status","Status"],["owed","Owed"],["health","Computers"]];
  $("nav").replaceChildren(...tabs.map(([k,t])=>h("button",{class:k===tab?"on":"",onclick:()=>{tab=k;render()}},t)))}
 const line=(a,b)=>h("div",{class:"row"},h("span",{},a),h("span",{},b));

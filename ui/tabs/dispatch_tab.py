@@ -1,5 +1,5 @@
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QComboBox, QSplitter, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QSizePolicy, QHeaderView, QComboBox, QSplitter, QVBoxLayout, QWidget
 
 from database.queries import manifests
 from database.queries.permissions import NotAllowed
@@ -23,7 +23,8 @@ class DispatchTab(QWidget):
         self.waiting.setWordWrap(True)
         layout.addWidget(self.waiting)
         layout.addLayout(row(button("New manifest...", self.new_manifest, "secondary"), 1))
-        split = QSplitter(Qt.Orientation.Horizontal)
+        split = self.split = QSplitter(Qt.Orientation.Horizontal)
+        self._sized = False
         self.list = make_table(["Manifest", "Carrier", "Status", "Shipments", "Parcels", "Created"], [185, 80, 165, 80, 60, 100])
         self.list.itemSelectionChanged.connect(lambda: self.show_manifest(selected_id(self.list)))
         split.addWidget(self.list)
@@ -32,17 +33,30 @@ class DispatchTab(QWidget):
         self.detail_layout.setContentsMargins(6, 0, 0, 0)
         split.addWidget(self.detail)
         split.setChildrenCollapsible(False)
+        for side in (self.list, self.detail):                      # neither side asks for room: the page is shared 3 to 2, whatever the tables contain
+            side.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
+        self.list.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         split.setStretchFactor(0, 3)
         split.setStretchFactor(1, 2)
         self.detail_pane = self.detail
         layout.addWidget(split, 1)
         self.show_manifest(None)
 
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        if not self._sized:                                   # the list takes the left 55 percent and the detail the right 45, like the design
+            self._sized = True
+            width = max(self.split.width(), 900)
+            self.split.setSizes([width * 11 // 20, width * 9 // 20])
+
     def refresh(self) -> None:
         keep = self.current
         rows = manifests.list_manifests(self.ctx.db)
         fill_table(self.list, [[m["manifest_no"], m["carrier"], STATUS_TEXT[m["status"]], m["shipments"], m["packages"], when(m["created_at"])[:11]] for m in rows], ids=[m["id"] for m in rows])
         found = next((r for r in range(self.list.rowCount()) if self.list.item(r, 0).data(Qt.ItemDataRole.UserRole) == keep), None) if keep else None
+        if found is None and self.list.rowCount():                      # the first one is shown, so the page is never half empty
+            found = 0
+            keep = self.list.item(0, 0).data(Qt.ItemDataRole.UserRole)
         if found is not None:
             self.list.blockSignals(True)
             self.list.selectRow(found)
@@ -55,7 +69,6 @@ class DispatchTab(QWidget):
     # ---- the detail ------------------------------------------------------------------------------------------
     def show_manifest(self, manifest_id) -> None:
         self.current = manifest_id
-        self.detail_pane.setVisible(bool(manifest_id))
         clear_layout(self.detail_layout)
         if not manifest_id:
             self.detail_layout.addWidget(label("Choose a manifest, or make a new one.", "caption"))

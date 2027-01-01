@@ -1,5 +1,5 @@
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QComboBox, QScrollArea, QSplitter, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QSizePolicy, QHeaderView, QComboBox, QScrollArea, QSplitter, QVBoxLayout, QWidget
 
 from database.queries import operations, shipments
 from database.queries.permissions import NotAllowed
@@ -26,23 +26,35 @@ class OperationsTab(QWidget):
         self.stage.currentIndexChanged.connect(self.refresh)
         layout.addWidget(self.summary)
         layout.addLayout(row(self.stage, 1))
-        split = QSplitter(Qt.Orientation.Horizontal)
+        split = self.split = QSplitter(Qt.Orientation.Horizontal)
+        self._sized = False
         self.table = make_table(["Reference", "Recipient", "Status", "Days", "Carrier"], [170, 150, 110, 55, 90])
         self.table.itemSelectionChanged.connect(lambda: self.show_detail(selected_id(self.table)))
         split.addWidget(self.table)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.detail = QWidget()
         self.detail_layout = QVBoxLayout(self.detail)
         scroll.setWidget(self.detail)
         split.addWidget(scroll)
         split.setChildrenCollapsible(False)
+        for side in (self.table, scroll):                      # neither side asks for room: the page is shared 3 to 2, whatever the tables contain
+            side.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
+        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         split.setStretchFactor(0, 3)
         split.setStretchFactor(1, 2)
         self.detail_pane = scroll
         layout.addWidget(split, 1)
         self.show_detail(None)
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        if not self._sized:                                   # the list takes the left 55 percent and the detail the right 45, like the design
+            self._sized = True
+            width = max(self.split.width(), 900)
+            self.split.setSizes([width * 11 // 20, width * 9 // 20])
 
     def refresh(self) -> None:
         keep = self.current
@@ -56,6 +68,9 @@ class OperationsTab(QWidget):
         self.summary.setText(f"Waiting {counts['waiting']}   At the branch {counts['branch']}   On hold or problem {counts['problem']}   With the carrier {counts['carrier']}"
                              + (f"      {old} parcel(s) have been in the same step for {operations.RULES['aging_days_warning']} days or more (marked !)" if old else ""))
         found = next((r for r in range(self.table.rowCount()) if self.table.item(r, 0).data(Qt.ItemDataRole.UserRole) == keep), None) if keep else None
+        if found is None and self.table.rowCount():                      # the first one is shown, so the page is never half empty
+            found = 0
+            keep = self.table.item(0, 0).data(Qt.ItemDataRole.UserRole)
         if found is not None:
             self.table.blockSignals(True)
             self.table.selectRow(found)
@@ -65,7 +80,6 @@ class OperationsTab(QWidget):
     # ---- the detail ------------------------------------------------------------------------------------------
     def show_detail(self, shipment_id) -> None:
         self.current = shipment_id
-        self.detail_pane.setVisible(bool(shipment_id))
         clear_layout(self.detail_layout)
         if not shipment_id:
             self.detail_layout.addWidget(label("Choose a parcel from the list.", "caption"))

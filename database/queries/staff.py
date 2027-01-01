@@ -90,7 +90,7 @@ def decide_pending(db, actor_id: str, target_id: str, approve: bool) -> None:
         if row["approval"] != "pending":
             raise ValueError("That account is not waiting for approval.")
         if approve and row["role"] in ("owner", "manager") and actor != "owner":
-            raise NotAllowed("Only an owner can approve an owner or a manager.")
+            raise NotAllowed("Only an owner can approve someone who asked to be an owner or a manager. Change their role to the one they should have (in the Role box), then press Approve, or ask an owner.")
         changes = {"status": "active", "approval": "approved"} if approve else {"status": "disabled", "approval": "approved"}
         conn.execute("UPDATE users SET status = ?, approval = ? WHERE id = ?", (changes["status"], changes["approval"], target_id))
         outbox.queue(conn, "user.upsert", "users", target_id, changes, actor_id)

@@ -69,8 +69,7 @@ class Phase2Screens(unittest.TestCase):
         first = page.editors[0]
         for spin, value in zip((first.weight, first.length, first.width, first.height), (v["weight"], 40, 30, 25)):
             spin.setValue(value)
-        first.description.setText("Clothes")
-        page.category.setCurrentText("Clothing and textiles")
+        first.description.setEditText("Clothing and textiles")
         page.charges["freight"].setText(v["freight"])
         page.pay_amount.setText(v["pay"])
         page.pay_ref.setText("QWE123")

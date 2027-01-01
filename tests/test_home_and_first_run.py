@@ -102,7 +102,7 @@ class HomeTests(unittest.TestCase):
     def test_theme_switch_keeps_the_sidebar(self):
         window = self.window("owner")
         window.toggle_theme()
-        self.assertEqual(window.theme_button.text(), "White theme")
+        self.assertEqual(window.theme_button.toolTip(), "Switch to the white look")
         self.assertFalse(window.grab().isNull())
 
 

@@ -8,6 +8,9 @@ The program opens white. The button at the top right (**Dark theme** / **White t
 ## Signing in
 Email and password. Forgot it? A manager gives a temporary password on the Staff page. New people press **Create an account** and wait for approval.
 
+## On your phone
+Open the phone address your owner gave you and sign in with **the same email and password as the program**. You can only look; nothing can be changed from a phone. (Older viewer names with a PIN still work.)
+
 ## Finding your way
 The tabs along the top are your pages; you only see what your role may use. **Home** shows today in numbers, what needs attention (click a line to go there), the last seven days and buttons for the common jobs. Managers also have **Staff** (approve new accounts, add people, change roles, switch off, temporary password), **Company** (name and address printed on documents) and **Subscription** (paid until, days left, who to call). The Dark/White theme button at the top right switches the look.
 

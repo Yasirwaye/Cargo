@@ -18,22 +18,26 @@ class CustomersTab(QWidget):
         layout.addWidget(self.search)
         self.table = make_table(["Name", "Phone", "Area"], [260, 160, 200])
         self.table.itemSelectionChanged.connect(self.show_selected)
-        layout.addWidget(self.table, 2)
+        self.table.setFixedHeight(2 * 34 + 40)
+        layout.addWidget(self.table)
         frame, box = panel("Customer")
+        box.setSpacing(8)
         self.name, self.phone, self.residence = QLineEdit(), QLineEdit(), QLineEdit()
         for edit, hint in ((self.name, "Name"), (self.phone, "Phone"), (self.residence, "Area / residence")):
             edit.setPlaceholderText(hint)
-            box.addWidget(edit)
+        box.addLayout(row(self.name, self.phone, self.residence))                     # one line, so the customer's shipments below get the room
         self.message = label("", "hint")
-        box.addWidget(self.message)
-        box.addLayout(row(button("Save", self.save, "primary"), button("New customer", self.new, "quiet"), 1))
+        box.addLayout(row(button("Save", self.save, "primary"), button("New customer", self.new, "quiet"), self.message, 1))
+        box.addWidget(label("Shipments of this customer", "caption"))
         self.history = make_table(["Reference", "Status", "Currency", "Balance", "Date"], [190, 110, 80, 120, 120])
-        box.addWidget(self.history)
-        layout.addWidget(frame, 2)
+        self.history.setMinimumHeight(34 * 5 + 40)                                      # at least five rows show; more scroll
+        box.addWidget(self.history, 1)
+        layout.addWidget(frame, 1)
 
     def refresh(self) -> None:
         rows = customers.search(self.ctx.db, self.search.text(), 200)
         fill_table(self.table, [[c["name"], c["phone"] or "", c["residence"]] for c in rows], ids=[c["id"] for c in rows])
+        self.table.setFixedHeight(min(max(len(rows), 2), 7) * 34 + 40)                  # as tall as the customers, at most seven rows: the form sits right under the list
 
     def show_selected(self) -> None:
         cid = selected_id(self.table)
@@ -47,7 +51,6 @@ class CustomersTab(QWidget):
         self.residence.setText(c["residence"])
         mine = [s for s in shipments.list_shipments(self.ctx.db, limit=2000) if s["customer"] == c["name"]]
         fill_table(self.history, [[s["ref"], STATUS_NAMES.get(s["status"], s["status"]), s["currency"], money(s["balance"], s["currency"]), when(s["created_at"])[:11]] for s in mine], right_aligned=(3,))
-        self.history.setMaximumHeight(34 * 6 + 40)
 
     def new(self) -> None:
         self.current = None

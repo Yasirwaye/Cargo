@@ -8,6 +8,7 @@ from PySide6.QtWidgets import QApplication, QFileDialog, QHBoxLayout, QLabel, QM
 
 import config
 from licensing import remember
+from ui import icons
 from licensing.export import export_all
 from sync import problems
 from sync.cycle import CycleResult, describe
@@ -224,7 +225,10 @@ class MainWindow(QMainWindow):
         self._refresh_current()
 
     def _theme_button_text(self) -> None:
-        self.theme_button.setText("Dark theme" if Palette.name == "light" else "White theme")
+        dark_next = Palette.name == "light"
+        self.theme_button.setText("")
+        self.theme_button.setIcon(icons.icon("moon" if dark_next else "sun", Palette.TEXT_PRIMARY, 20))
+        self.theme_button.setToolTip("Switch to the dark look" if dark_next else "Switch to the white look")
 
     def server_restore_notice(self) -> None:
         """If the server's database was rebuilt from a backup, say so until a manager has dealt with it (Management > Re-send all my data)."""

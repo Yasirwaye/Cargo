@@ -81,7 +81,7 @@ class Phase2bScreens(unittest.TestCase):
         offered = [page.carrier.itemText(i) for i in range(page.carrier.count())]
         self.assertIn("TNT Express", offered)
         self.assertNotIn("DPD", offered)
-        self.assertIn("Clothing and textiles", [page.category.itemText(i) for i in range(page.category.count())])
+        self.assertIn("Clothing and textiles", [page.editors[0].description.itemText(i) for i in range(page.editors[0].description.count())])
         counter_window = self.window("counter", ctx)
         self.assertFalse(any(isinstance(w, QPushButton) and w.text() == "Edit the lists..." for w in counter_window.findChildren(QPushButton)))
         self.assertIsNone(counter_window.management)

@@ -48,17 +48,20 @@ class PageTests(unittest.TestCase):
         self.assertFalse(block.more.isHidden())
         self.assertTrue(all(w is not None for w in (block.city, block.state, block.zip)))
 
-    def test_the_extra_address_line_is_added_with_plus_and_removed_with_minus(self):
-        for block in (self.page.sender, self.page.recipient):
-            self.assertTrue(block.apt_row.isHidden() and not block.apt_add.isHidden())
-            block.apt_add.click()
-            self.assertFalse(block.apt_row.isHidden())
-            self.assertTrue(block.apt_add.isHidden())
-            block.apartment.setText("Flat 4B")
-            self.assertEqual(block.values()["apartment"], "Flat 4B")
-            block.apt_remove.click()
-            self.assertTrue(block.apt_row.isHidden() and not block.apt_add.isHidden())
-            self.assertEqual(block.values()["apartment"], "", "taking the line away empties it")
+    def test_the_extra_address_line_is_added_with_plus_and_removed_with_minus_on_ship_from_only(self):
+        block = self.page.sender
+        self.assertTrue(block.apt_row.isHidden() and not block.apt_add.isHidden())
+        block.apt_add.click()
+        self.assertFalse(block.apt_row.isHidden())
+        self.assertTrue(block.apt_add.isHidden())
+        block.apartment.setText("Flat 4B")
+        self.assertEqual(block.values()["apartment"], "Flat 4B")
+        block.apt_remove.click()
+        self.assertTrue(block.apt_row.isHidden() and not block.apt_add.isHidden())
+        self.assertEqual(block.values()["apartment"], "", "taking the line away empties it")
+        ship_to = self.page.recipient
+        self.assertIsNone(ship_to.apt_add.parent(), "Ship to has no extra-line button at all")
+        self.assertFalse(ship_to.apt_add.isVisible())
 
     def test_only_ship_to_has_the_residential_box_and_a_country(self):
         self.assertIsNone(self.page.sender.residential)
@@ -113,6 +116,31 @@ class PageTests(unittest.TestCase):
         self.assertIn("12 Moi Avenue", customer["residence"])
         self.assertEqual(page.sender.name.text(), "")
         self.assertTrue(page.sender.more.isHidden() and page.sender.apt_row.isHidden(), "the form folds away after saving")
+
+    def test_the_goods_list_is_inside_each_package_and_payment_can_be_on_delivery(self):
+        page = self.page
+        editor = page.editors[0]
+        self.assertIn("Clothing and textiles", [editor.description.itemText(i) for i in range(editor.description.count())])
+        self.assertEqual(editor.description.currentText(), "", "starts unchosen")
+        editor.description.setEditText("Clothing and textiles")
+        self.assertEqual(page.contents_category(), "Clothing and textiles")
+        editor.description.setEditText("my own words")
+        self.assertEqual(page.contents_category(), "", "free words are kept on the package but are not a category")
+        page.pay_now.setChecked(True)
+        page.pay_later.setChecked(True)
+        self.assertFalse(page.pay_now.isChecked(), "one payment plan at a time")
+        page.sender.name.setText("Ali")
+        page.recipient.name.setText("Amina")
+        page.recipient.country.setCurrentText("Somalia")
+        editor.weight.setValue(1)
+        editor.box.size_picked.emit(30, 20, 15)
+        page.charges["freight"].setText("800")
+        with mock.patch("ui.tabs.new_shipment_tab.show_info"):
+            self.assertTrue(page.save(), page.message.text())
+        s = shipments.get_shipment(self.ctx.db, page.last_saved["id"])
+        self.assertEqual((s["totals"]["paid_minor"], s["totals"]["balance_minor"]), (0, 80000), "nothing collected: it stays owed")
+        self.assertIn("Payment on delivery", s["notes"])
+        self.assertFalse(page.pay_later.isChecked(), "cleared for the next one")
 
     def test_it_looks_right(self):
         self.page.sender.street.setText("12 Moi Avenue")

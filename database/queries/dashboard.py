@@ -38,6 +38,10 @@ def summary(db) -> dict:
         attention.append(("Day cash counts waiting for approval", waiting_counts, "day_close", "cash"))
     if review_open:
         attention.append(("Items waiting for a manager's decision", review_open, "review", "flag"))
+    from database.queries import staff
+    waiting_people = sum(1 for p in staff.list_staff(db) if p["approval"] == "pending")
+    if waiting_people:
+        attention.append(("New accounts waiting for your approval", waiting_people, "staff", "check"))
     refused = len(problems.refused(db))
     if refused:
         attention.append(("Changes the server refused (read why)", refused, "management", "alert"))

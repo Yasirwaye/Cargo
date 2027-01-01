@@ -65,8 +65,9 @@ class AddressBlock(QWidget):
         inner.addWidget(self.apt_remove)
         inner.addWidget(self.apartment, 1)
         self.apt_row.hide()
-        layout.addWidget(self.apt_add)
-        layout.addWidget(self.apt_row)
+        if not ship_to:                                              # the extra address line belongs to Ship from only
+            layout.addWidget(self.apt_add)
+            layout.addWidget(self.apt_row)
         # shown when the street field is used
         self.more = QWidget()
         more = QVBoxLayout(self.more)
@@ -92,6 +93,8 @@ class AddressBlock(QWidget):
             layout.addWidget(self.residential)
 
     def show_apartment(self, on: bool) -> None:
+        if self.ship_to:
+            return
         self.apt_row.setVisible(on)
         self.apt_add.setVisible(not on)
         if on:
@@ -151,11 +154,32 @@ class PackageEditor(QFrame):
             grid.addWidget(label(title, "caption"), 0, n)
             grid.addWidget(spin, 1, n)
         layout.addLayout(grid)
-        self.description = QLineEdit()
-        self.description.setPlaceholderText("What is inside this package (optional)")
+        self.categories = {}
+        self.description = QComboBox()                                # the managers' list of goods, and you may also type your own words
+        self.description.setEditable(True)
+        self.description.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+        self.description.lineEdit().setPlaceholderText("What is inside this package (optional)")
+        self.description.currentTextChanged.connect(self._warn)
         self.fragile = QCheckBox("Fragile")
+        self.warning = label("", "hint")
+        self.warning.setWordWrap(True)
         layout.addLayout(row(self.description, self.fragile))
+        layout.addWidget(self.warning)
         self.box.size_picked.connect(self.pick_size)
+
+    def set_categories(self, categories: dict) -> None:
+        keep = self.description.currentText()
+        self.categories = categories
+        self.description.blockSignals(True)
+        self.description.clear()
+        self.description.addItems(list(categories))
+        self.description.setCurrentIndex(-1)
+        self.description.setEditText(keep)
+        self.description.blockSignals(False)
+        self._warn(keep)
+
+    def _warn(self, text: str) -> None:
+        self.warning.setText(self.categories.get(text.strip(), ""))
 
     def pick_size(self, length: float, width: float, height: float) -> None:
         for spin, value in ((self.length, length), (self.width, width), (self.height, height)):
@@ -167,7 +191,7 @@ class PackageEditor(QFrame):
 
     def spec(self) -> dict:
         return {"weight_g": round(self.weight.value() * 1000), "length_mm": round(self.length.value() * 10), "width_mm": round(self.width.value() * 10), "height_mm": round(self.height.value() * 10),
-                "description": self.description.text(), "fragile": self.fragile.isChecked(), "packaging_type": ""}
+                "description": self.description.currentText().strip(), "fragile": self.fragile.isChecked(), "packaging_type": ""}
 
 
 class NewShipmentTab(QWidget):
@@ -177,6 +201,7 @@ class NewShipmentTab(QWidget):
         super().__init__()
         self.ctx, self.window = ctx, window
         self.customer_id = None
+        self.categories = {}
         self.editors = []
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -251,13 +276,7 @@ class NewShipmentTab(QWidget):
         self.add_package()
 
         # --- 4 what is inside ---
-        _, box = step(4, "What is inside?")
         self.categories = {}
-        self.category = QComboBox()
-        self.category.setPlaceholderText("What kind of goods? (choose one)")
-        self.category.currentTextChanged.connect(self.category_warning)
-        self.warning = label("", "hint")
-        self.warning.setWordWrap(True)
         self.notes = QPlainTextEdit()
         self.notes.setPlaceholderText("Notes (optional)")
         self.notes.setMaximumHeight(64)
@@ -276,11 +295,11 @@ class NewShipmentTab(QWidget):
         self.booked.toggled.connect(self.carrier_box.setVisible)
         self.carrier.currentTextChanged.connect(lambda text: self.booked.setChecked(True) if text.strip() else None)
         self.tracking.textChanged.connect(lambda text: self.booked.setChecked(True) if text.strip() else None)
-        for widget in (self.category, self.warning, self.notes, self.booked, self.carrier_box):
+        for widget in (self.notes, self.booked, self.carrier_box):
             box.addWidget(widget)
 
         # --- 5 price ---
-        _, box = step(5, "Price", "Leave a line empty if it does not apply.")
+        _, box = step(4, "Price", "Leave a line empty if it does not apply.")
         self.currency = QComboBox()
         for code in config.CURRENCIES:
             self.currency.addItem(code)
@@ -299,8 +318,9 @@ class NewShipmentTab(QWidget):
         box.addLayout(grid)
 
         # --- 6 payment ---
-        _, box = step(6, "Payment")
+        _, box = step(5, "Payment")
         self.pay_now = QCheckBox("The customer pays now")
+        self.pay_later = QCheckBox("Payment on delivery: the receiver pays when the parcel arrives")
         self.pay_amount = QLineEdit()
         self.pay_amount.setPlaceholderText("Amount received")
         self.pay_currency = QComboBox()
@@ -322,8 +342,13 @@ class NewShipmentTab(QWidget):
         self.pay_box.hide()
         self.pay_now.toggled.connect(self.pay_box.setVisible)
         self.pay_amount.textChanged.connect(lambda text: self.pay_now.setChecked(True) if text.strip() else None)
+        self.pay_now.toggled.connect(lambda on: self.pay_later.setChecked(False) if on else None)          # one plan at a time
+        self.pay_later.toggled.connect(lambda on: self.pay_now.setChecked(False) if on else None)
+        self.pay_later.toggled.connect(lambda on: self.pay_amount.clear() if on else None)
         box.addWidget(self.pay_now)
         box.addWidget(self.pay_box)
+        box.addWidget(self.pay_later)
+        box.addWidget(label("With payment on delivery nothing is collected now: the amount stays owed (you will see it under Balances) until it is paid.", "caption"))
         stack.addStretch(1)
 
         # --- the bar at the bottom: the total and the one button that matters ---
@@ -377,6 +402,7 @@ class NewShipmentTab(QWidget):
     # ---- packages and totals ---------------------------------------------------------------------------------
     def add_package(self) -> None:
         editor = PackageEditor(len(self.editors) + 1)
+        editor.set_categories(self.categories)
         editor.changed.connect(self.refresh_weights)
         self.editors.append(editor)
         self.package_layout.addWidget(editor)
@@ -416,25 +442,27 @@ class NewShipmentTab(QWidget):
         if not self.pay_currency.hasFocus():
             self.pay_currency.setCurrentText(self.currency.currentText())
 
-    def category_warning(self, name: str) -> None:
-        self.warning.setText(self.categories.get(name, ""))
-
     def load_lists(self) -> None:
         """Carriers, categories and payment methods are the managers' editable lists (kept as they are when the page is refreshed)."""
         self.categories = reference.categories(self.ctx.db)
-        for box, entries in ((self.category, [(n, n) for n in self.categories]), (self.carrier, [(n, n) for n in reference.carriers(self.ctx.db)]),
-                             (self.pay_method, [(n, c) for c, n in reference.payment_methods(self.ctx.db).items()])):
+        for editor in self.editors:
+            editor.set_categories(self.categories)
+        for box, entries in ((self.carrier, [(n, n) for n in reference.carriers(self.ctx.db)]), (self.pay_method, [(n, c) for c, n in reference.payment_methods(self.ctx.db).items()])):
             keep_text, keep_data = box.currentText(), box.currentData()
             box.blockSignals(True)
             box.clear()
             for text, data in entries:
                 box.addItem(text, data)
             index = box.findData(keep_data) if keep_data is not None else box.findText(keep_text)
-            box.setCurrentIndex(index if index >= 0 else (0 if box is self.pay_method else -1))       # goods and carrier start unchosen, with a hint showing
+            box.setCurrentIndex(index if index >= 0 else (0 if box is self.pay_method else -1))       # the carrier starts unchosen, with a hint showing
             if index < 0 and box is self.carrier:
                 box.setEditText("")
             box.blockSignals(False)
-        self.category_warning(self.category.currentText())
+
+    def contents_category(self) -> str:
+        """The goods category of the shipment: what the first package says, when it is one of the managers' list."""
+        text = self.editors[0].description.currentText().strip()
+        return text if text in self.categories else ""
 
     # ---- saving ----------------------------------------------------------------------------------------------
     def save(self) -> bool:
@@ -451,7 +479,7 @@ class NewShipmentTab(QWidget):
                 customer_id = customers.create_customer(self.ctx.db, user["id"], s["name"], s["phone"], s["email"], self.sender.one_line(), f"Company: {s['company']}" if s["company"] else "")
             recipient = self.recipient.values()
             made = shipments.create_shipment(self.ctx.db, user["id"], customer_id, recipient, self.package_specs(), self.charge_specs(), self.currency.currentText(), year=self.ctx.year(),
-                                             contents_category=self.category.currentText(), notes=self.notes.toPlainText(), carrier=self.carrier.currentText().strip(),
+                                             contents_category=self.contents_category(), notes=("Payment on delivery. " if self.pay_later.isChecked() else "") + self.notes.toPlainText(), carrier=self.carrier.currentText().strip(),
                                              tracking_no=self.tracking.text().strip())
             receipt = ""
             if self.pay_amount.text().strip():
@@ -483,7 +511,6 @@ class NewShipmentTab(QWidget):
         self.matches.hide()
         self.chosen.setText("")
         self.chosen.hide()
-        self.category.setCurrentIndex(-1)
         self.carrier.setCurrentIndex(-1)
         self.carrier.setEditText("")
         self.notes.clear()
@@ -492,11 +519,12 @@ class NewShipmentTab(QWidget):
         only = self.editors[0]
         for spin in (only.weight, only.length, only.width, only.height):
             spin.setValue(0)
-        only.description.clear()
+        only.description.setEditText("")
         only.fragile.setChecked(False)
         self.currency.setCurrentText(config.DEFAULT_CURRENCY)
         self.booked.setChecked(False)                      # the optional parts fold away again
         self.pay_now.setChecked(False)
+        self.pay_later.setChecked(False)
         self.refresh_total()
         self.refresh_weights()
 
