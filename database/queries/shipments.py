@@ -136,7 +136,7 @@ def add_package(db, actor_id: str, shipment_id: str, spec: dict) -> str:
 
 def next_statuses(status: str) -> list:
     """The steps staff may record by hand. MANIFESTED and HANDED_TO_CARRIER only happen through a manifest."""
-    return [s for s in RULES["transitions"].get(status, []) if s not in RULES["manual_event_blocked"]]
+    return [s for s in RULES["transitions"].get(status, []) if s not in RULES["manual_event_blocked"] and s not in RULES["confirm_only"]]
 
 
 def add_event(db, actor_id: str, shipment_id: str, event_type: str, note: str = "") -> str:
@@ -145,6 +145,8 @@ def add_event(db, actor_id: str, shipment_id: str, event_type: str, note: str = 
         raise ValueError("Unknown status.")
     if event_type in RULES["manual_event_blocked"]:
         raise ValueError("That step is recorded by putting the shipment on a manifest and handing it over.")
+    if event_type in RULES["reason_required"] and not note.strip():
+        raise ValueError("Write the reason for this step.")
     eid, stamp = str(uuid.uuid4()), outbox.now_iso()
     with db.get_db(write=True) as conn:
         require(conn, actor_id, "event.add")

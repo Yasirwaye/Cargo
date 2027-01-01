@@ -124,16 +124,16 @@ class Pc:
             outbox.queue(conn, "payment.add", "payments", pid, data, user or self.user)
         return pid
 
-    def add_event(self, sid: str, event_type: str, user: str = None) -> str:
+    def add_event(self, sid: str, event_type: str, user: str = None, note: str = "a reason") -> str:
         eid, stamp = str(uuid.uuid4()), outbox.now_iso()
         with self.db.get_db(write=True) as conn:
             current = conn.execute("SELECT derived_status FROM shipments WHERE id = ?", (sid,)).fetchone()[0]
             allowed = event_type in RULES["transitions"].get(current, [])
             self._row(conn, "shipment_events", {"id": eid, **self._common(), "shipment_id": sid, "type": event_type, "validation_state": "accepted" if allowed else "flagged",
-                                                "actor_user_id": user or self.user, "occurred_at": stamp, "created_at": stamp})
+                                                "actor_user_id": user or self.user, "note": note, "occurred_at": stamp, "created_at": stamp})
             if allowed:
                 conn.execute("UPDATE shipments SET derived_status = ? WHERE id = ?", (event_type, sid))
-            outbox.queue(conn, "event.add", "shipment_events", eid, {"shipment_id": sid, "type": event_type}, user or self.user)
+            outbox.queue(conn, "event.add", "shipment_events", eid, {"shipment_id": sid, "type": event_type, "note": note}, user or self.user)
         return eid
 
     def raw_mutation(self, op: str, table: str, row_id: str, data: dict, user: str = None, base: dict = None) -> str:

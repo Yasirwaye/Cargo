@@ -64,12 +64,12 @@ class ShellTests(unittest.TestCase):
         widget.grab().save(str(SCREENS / f"{name}.png"))
 
     def test_each_role_sees_only_its_own_tabs(self):
-        expected = {"owner": 8, "manager": 8, "counter": 4, "warehouse": 2, "accountant": 2}
+        expected = {"owner": 10, "manager": 10, "counter": 6, "warehouse": 3, "accountant": 3}
         ctx = self.fresh_ctx()
         for role, count in expected.items():
             window = self.window(role, ctx)
             self.assertEqual(len(window.tab_titles()), count, f"{role}: {window.tab_titles()}")
-        self.assertEqual(self.window("counter", ctx).tab_titles(), ["New Shipment", "Shipments", "Balances", "Customers"])
+        self.assertEqual(self.window("counter", ctx).tab_titles(), ["New Shipment", "Shipments", "Operations", "Balances", "Day closing", "Customers"])
         self.assertNotIn("Management", self.window("counter", ctx).tab_titles())
         self.assertIn("Management", self.window("manager", ctx).tab_titles())
         window = self.window("owner", ctx)

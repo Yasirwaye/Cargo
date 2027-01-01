@@ -63,12 +63,14 @@ async function loadContext(env, dev, list) {
   const userIds = ids((m) => [m.user_id, m.op === "user.upsert" || m.op === "user.set_pin" ? m.id : null]);
   const customerIds = ids((m) => (m.op === "customer.upsert" ? m.id : null));
   const shipmentIds = ids((m) => (["shipment.update", "shipment.lock"].includes(m.op) ? m.id
-    : ["package.upsert", "charge.add", "payment.add", "event.add", "review.resolve", "manifest.add", "manifest.remove"].includes(m.op) ? m.data?.shipment_id
+    : ["package.upsert", "charge.add", "payment.add", "event.add", "review.resolve", "manifest.add", "manifest.remove", "delivery.confirm"].includes(m.op) ? m.data?.shipment_id
     : ["manifest.seal", "manifest.dispatch", "manifest.reopen"].includes(m.op) ? m.data?.shipment_ids : null));
   const refs = ids((m) => (m.op === "shipment.create" ? m.data?.ref : null));
   const manifestIds = ids((m) => (["manifest.create", "manifest.seal", "manifest.dispatch", "manifest.cancel", "manifest.reopen"].includes(m.op) ? m.id : ["manifest.add", "manifest.remove"].includes(m.op) ? m.data?.manifest_id : null));
   const manifestNos = ids((m) => (m.op === "manifest.create" ? m.data?.manifest_no : null));
   const refItemIds = ids((m) => (m.op === "reference.upsert" ? m.id : null));
+  const closeDates = ids((m) => (m.op === "day.close" ? m.data?.business_date : null)).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d));
+  const closingIds = ids((m) => (m.op === "day.approve" ? m.id : null));
   const refItemKeys = ids((m) => (m.op === "reference.upsert" ? `${m.data?.list_name}/${String(m.data?.code ?? "").trim()}` : null));
   const packageIds = ids((m) => (m.op === "package.upsert" ? m.id : null));
   const reversedIds = ids((m) => (m.op === "payment.add" ? m.data?.reverses_payment_id : m.op === "cash.exchange" ? m.data?.payment_id : null));
@@ -79,7 +81,7 @@ async function loadContext(env, dev, list) {
   const entityAsks = list.filter((m) => m.op === "review.resolve" && ENTITY_TABLES.includes(m.data?.entity_table) && m.data?.entity_id)
     .map((m) => [m.data.entity_table, m.data.entity_id]);
   const entityQueries = entityAsks.map(([table, id]) => env.DB.prepare(`SELECT * FROM ${table} WHERE id = ? AND tenant_id = ?`).bind(id, t));
-  const [seen, users, customers, shipments, packages, blocks, recentPayments, reversed, reviews, manifestRows, itemRows, refRows, ...entityRows] = await env.DB.batch([
+  const [seen, users, customers, shipments, packages, blocks, recentPayments, reversed, reviews, manifestRows, itemRows, refRows, closingRows, ...rest] = await env.DB.batch([
     mutationIds.length ? env.DB.prepare(`SELECT mutation_id, result FROM mutations WHERE mutation_id IN (${placeholders(mutationIds.length)})`).bind(...mutationIds) : none,
     userIds.length ? env.DB.prepare(`SELECT * FROM users WHERE tenant_id = ? AND id IN (${placeholders(userIds.length)})`).bind(t, ...userIds) : none,
     customerIds.length ? env.DB.prepare(`SELECT * FROM customers WHERE tenant_id = ? AND id IN (${placeholders(customerIds.length)})`).bind(t, ...customerIds) : none,
@@ -99,8 +101,13 @@ async function loadContext(env, dev, list) {
     manifestIds.length + shipmentIds.length ? env.DB.prepare(`SELECT * FROM manifest_items WHERE tenant_id = ? AND (manifest_id IN (${placeholders(manifestIds.length || 1)}) OR shipment_id IN (${placeholders(shipmentIds.length || 1)}))`)
       .bind(t, ...(manifestIds.length ? manifestIds : ["-"]), ...(shipmentIds.length ? shipmentIds : ["-"])) : none,
     refItemIds.length ? env.DB.prepare(`SELECT * FROM reference_items WHERE tenant_id = ? AND (id IN (${placeholders(refItemIds.length)}) OR list_name || '/' || code IN (${placeholders(refItemKeys.length)}))`).bind(t, ...refItemIds, ...refItemKeys) : none,
+    closeDates.length + closingIds.length ? env.DB.prepare(`SELECT * FROM day_closings WHERE tenant_id = ? AND branch_id = ? AND (business_date IN (${placeholders(closeDates.length || 1)}) OR id IN (${placeholders(closingIds.length || 1)}))`)
+      .bind(t, dev.branch_id, ...(closeDates.length ? closeDates : ["-"]), ...(closingIds.length ? closingIds : ["-"])) : none,
     ...entityQueries,
+    ...closeDates.map((date) => expectedCashQuery(env, dev, date)),
   ]);
+  const entityRows = rest.slice(0, entityQueries.length);
+  const expected = new Map(closeDates.map((date, i) => [date, rest[entityQueries.length + i].results]));
   const packagesByNo = new Set(packages.results.map((p) => `${p.shipment_id}#${p.package_no}`));
   return {
     seen: new Map(seen.results.map((r) => [r.mutation_id, r.result])),
@@ -117,11 +124,32 @@ async function loadContext(env, dev, list) {
     manifests: new Map(manifestRows.results.map((r) => [r.id, r])),
     manifestNos: new Set(manifestRows.results.map((r) => r.manifest_no)),
     manifestItems: new Map(itemRows.results.map((r) => [r.id, r])),
+    closings: new Map(closingRows.results.map((r) => [r.id, r])),
+    expected,
     refItems: new Map(refRows.results.map((r) => [r.id, r])),
     refKeys: new Map(refRows.results.map((r) => [`${r.list_name}/${r.code}`, r])),
     entities: new Map(entityAsks.map(([table, id], i) => [`${table}:${id}`, entityRows[i].results[0]]).filter(([, row]) => row)),
   };
 }
+
+// The cash that should be in the drawer for one business day (East Africa time, UTC+3), per currency, worked out by the server from its own records.
+const dayRange = (date) => [new Date(`${date}T00:00:00+03:00`).toISOString().replace(".000Z", "Z"), new Date(new Date(`${date}T00:00:00+03:00`).getTime() + 86400000).toISOString().replace(".000Z", "Z")];
+function expectedCashQuery(env, dev, date) {
+  const [from, to] = dayRange(date);
+  const scope = "tenant_id = ?1 AND branch_id = ?2 AND created_at >= ?3 AND created_at < ?4";
+  return env.DB.prepare(`SELECT currency, k, SUM(v) AS minor FROM (
+      SELECT currency, 'cash_received' AS k, amount_minor AS v FROM payments WHERE ${scope} AND method = 'cash' AND entry_type = 'payment'
+      UNION ALL SELECT currency, 'cash_reversed', amount_minor FROM payments WHERE ${scope} AND method = 'cash' AND entry_type = 'reversal'
+      UNION ALL SELECT to_currency, 'change_given', to_amount_minor FROM cash_exchanges WHERE ${scope} AND kind = 'change_given'
+      UNION ALL SELECT from_currency, 'swap_in', from_amount_minor FROM cash_exchanges WHERE ${scope} AND kind = 'currency_swap'
+      UNION ALL SELECT to_currency, 'swap_out', to_amount_minor FROM cash_exchanges WHERE ${scope} AND kind = 'currency_swap') GROUP BY currency, k`).bind(dev.tenant_id, dev.branch_id, from, to);
+}
+const cashDetail = (rows, currency) => {
+  const d = { cash_received: 0, cash_reversed: 0, change_given: 0, swap_in: 0, swap_out: 0 };
+  for (const r of rows) if (r.currency === currency) d[r.k] = r.minor;
+  return { ...d, expected: d.cash_received - d.cash_reversed - d.change_given + d.swap_in - d.swap_out };
+};
+const eastAfricaToday = () => new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10);
 
 // A shipment on a manifest, or handed to the carrier, cannot have its carrier, tracking, weight or size changed until a manager unlocks it.
 const frozen = (ship) => Boolean(ship.locked_at) || ship.derived_status === "MANIFESTED";
@@ -281,6 +309,7 @@ const planners = {
     if (!ship) return reject("Unknown shipment.");
     const type = m.data.type;
     if (rules.manual_event_blocked.includes(type)) return reject("That step is recorded by a manifest, not by hand.");
+    if (rules.reason_required.includes(type) && !String(m.data.note ?? "").trim()) return reject("This step needs a reason.");
     const allowed = (rules.transitions[ship.derived_status] || []).includes(type);
     const stamp = nowIso();
     const row = { id: m.id, tenant_id: dev.tenant_id, branch_id: dev.branch_id, shipment_id: ship.id, package_id: m.data.package_id ?? null, type, validation_state: allowed ? "accepted" : "flagged",
@@ -508,6 +537,58 @@ const planners = {
     statements.push(...guardedUpdate(env, dev, "manifests", man, { status: "draft", sealed_by: null, sealed_at: null }));
     ctx.manifests.set(man.id, { ...man, status: "draft", row_rev: man.row_rev + 1 });
     return done(statements);
+  },
+
+  "delivery.confirm"(env, dev, m, ctx, actor) {
+    const d = m.data || {};
+    const ship = ctx.shipments.get(d.shipment_id);
+    if (!ship || ship.voided_at) return reject("Unknown shipment.");
+    if (!(rules.transitions[ship.derived_status] || []).includes("DELIVERED")) return reject(`A shipment that is ${ship.derived_status} cannot be confirmed as delivered yet.`);
+    const who = String(d.receiver_name ?? "").trim();
+    if (!who) return reject("Write down who received it.");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d.delivered_on ?? "") || d.delivered_on > eastAfricaToday()) return reject("The delivery date is missing or in the future.");
+    if (!d.event_id) return reject("A step is missing its record number.");
+    const statements = manifestStep(env, dev, m, ctx, actor, ship, "DELIVERED", d.event_id, `Received by ${who}`);
+    statements.push(...insertRow(env, dev, "delivery_confirmations", { id: m.id, tenant_id: dev.tenant_id, branch_id: dev.branch_id, shipment_id: ship.id, receiver_name: who,
+      delivered_on: d.delivered_on, note: String(d.note ?? "").slice(0, 300), recorded_by: actor.id, created_at: nowIso() }));
+    return done(statements);
+  },
+
+  "day.close"(env, dev, m, ctx, actor) {
+    const d = m.data || {};
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d.business_date ?? "") || d.business_date > eastAfricaToday()) return reject("The day is missing or in the future.");
+    const entries = Array.isArray(d.entries) ? d.entries : [];
+    if (!entries.length || new Set(entries.map((e) => e.currency)).size !== entries.length) return reject("Count each currency once.");
+    const rows = [], stamp = nowIso();
+    for (const e of entries) {
+      if (!rules.currencies.includes(e.currency) || !Number.isInteger(e.counted_minor) || e.counted_minor < 0 || !e.id) return reject("Each count needs a currency and a whole amount.");
+      const earlier = [...ctx.closings.values()].find((c) => c.business_date === d.business_date && c.currency === e.currency && c.status !== "rejected");
+      if (earlier) return reject(`${e.currency} for ${d.business_date} is already closed (${earlier.status}).`);
+      const detail = cashDetail(ctx.expected.get(d.business_date) || [], e.currency);
+      const variance = e.counted_minor - detail.expected;
+      const note = String(e.note ?? "").trim();
+      if (variance !== 0 && !note) return reject(`${e.currency} is ${variance > 0 ? "over" : "short"}: say why.`);
+      const { expected, ...parts } = detail;
+      rows.push({ id: e.id, tenant_id: dev.tenant_id, branch_id: dev.branch_id, business_date: d.business_date, currency: e.currency, expected_minor: expected, counted_minor: e.counted_minor,
+        variance_minor: variance, detail: JSON.stringify(parts), note, status: "pending", closed_by: actor.id, closed_at: stamp, decided_by: null, decided_at: null, decision_note: "", row_rev: 1 });
+    }
+    const statements = [];
+    for (const row of rows) { ctx.closings.set(row.id, row); statements.push(...insertRow(env, dev, "day_closings", row)); }
+    return done(statements);
+  },
+
+  "day.approve"(env, dev, m, ctx, actor) {
+    const c = ctx.closings.get(m.id);
+    if (!c) return reject("Unknown closing.");
+    if (c.status !== "pending") return reject("This closing was already decided.");
+    const decision = m.data?.decision;
+    if (!["approve", "reject"].includes(decision)) return reject("Choose approve or reject.");
+    if (c.closed_by === actor.id && actor.role !== "owner") return reject("Someone else must approve a count you made yourself.");
+    const note = String(m.data?.note ?? "").trim();
+    if (decision === "reject" && !note) return reject("Say why the count is rejected.");
+    const changes = { status: decision === "approve" ? "approved" : "rejected", decided_by: actor.id, decided_at: nowIso(), decision_note: note };
+    ctx.closings.set(c.id, { ...c, ...changes, row_rev: c.row_rev + 1 });
+    return done(guardedUpdate(env, dev, "day_closings", c, changes));
   },
 
   "print.record"(env, dev, m, ctx, actor) {

@@ -11,8 +11,9 @@ source .venv/bin/activate
 
 | What | Command | Takes | Should end with |
 |---|---|---|---|
-| Everything in the app (sync, money, shipments, manifests, screens, licence, owner dashboard) | `QT_QPA_PLATFORM=offscreen python -m unittest discover -s tests -t . -v` | ~2 min | `OK` (about 165 tests) |
+| Everything in the app (sync, money, shipments, manifests, screens, licence, owner dashboard) | `QT_QPA_PLATFORM=offscreen python -m unittest discover -s tests -t . -v` | ~2 min | `OK` (about 175 tests) |
 | Only lists, cash exchange, manifests, lock | `QT_QPA_PLATFORM=offscreen python -m unittest tests.test_phase2b tests.test_phase2b_screens -v` | ~20 s | `OK` (23 tests) |
+| Only Phase 4 (weigh and pack, holds, delivery, custody, day closing) | `QT_QPA_PLATFORM=offscreen python -m unittest tests.test_phase4 tests.test_phase4_screens -v` | ~25 s | `OK` (12 tests) |
 | Only printing: barcodes scanned back from the rendered pages, PDFs, reprints, history, screens | `QT_QPA_PLATFORM=offscreen python -m unittest tests.test_printing tests.test_printing_sync tests.test_printing_screens -v` | ~30 s | `OK` (24 tests) |
 | The Phase 0 prototype | `python -m unittest discover -s phase0 -t . -p "test_*.py"` | ~1 min | `OK` (53 tests) |
 | The local database and the cloud database have the same shape | `python tools/build_cloud_schema.py --check` | 1 s | no output, exit 0 |
@@ -41,6 +42,13 @@ This starts a local server, makes a demo company ("Demo Cargo Ltd", Nairobi) wit
 4. **Manifest and handover** (window 1, *Demo Warehouse*): Dispatch > *New manifest...* > DHL > select it > *Add to manifest* (the two packed DHL shipments are offered; the Aramex one is not, because a manifest is for one carrier) > *Seal the manifest*. Both shipments now say "On manifest" and their carrier/weights are frozen. In window 2 the same manifest appears. *Hand over to the carrier...*: type 5 parcels counted and you are told the count does not match; type 2 and a driver name and it is recorded.
 5. **The lock** (either window, open a handed-over shipment): a "LOCKED since the handover" notice, and the carrier and package buttons are greyed out. As *Demo Manager*: *Unlock (manager)...* asks for a reason; then the carrier can be corrected, and *Lock again* locks it.
 6. **Two computers disagree**: make two draft DHL manifests (one in each window), add the same shipment to each before either window has synced. The second one to reach the server is refused, *Management* lists why under "Changes that could not be saved", and that window's manifest is put back to the server's version.
+
+### Phase 4 tour (in the demo app)
+
+7. **Weigh and pack** (*Demo Warehouse*): Operations tab. The board lists what waits where; pick the registered shipment without a carrier > *Receive at the branch* > *Weigh and pack...*: type the real weights (a zero is refused), packaging and a note > *Mark as packed*. The other window shows the new weights.
+8. **Hold and problems**: *Put on hold...* refuses an empty reason. A parcel that has been in one step for 5 days or more is marked `!` in the Days column.
+9. **Delivery and custody**: after a manifest is handed over (step 4), open it in Operations: *Tracking update: in transit...*, then *Confirm delivery...* (receiver name required, the date cannot be in the future). The panel "Who had it, and when" shows every step with the person's name; pick a single package to see its own trail (manifest, handover).
+10. **Day closing** (*Demo Counter*): Day closing tab. Each currency shows what should be in the drawer (cash only, minus change given, plus swaps). Type the counted cash; a difference needs a reason. Then in the other window sign in as *Demo Manager*: *Approve selected...* or *Reject selected...* (a rejection needs a reason, and the day can then be counted again). A manager cannot approve their own count; the owner can.
 
 ## 2b. Look at the printed pages without a printer
 

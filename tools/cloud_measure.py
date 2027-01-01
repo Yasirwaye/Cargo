@@ -70,7 +70,7 @@ def read_tail(path):
 
 
 def purge():
-    tables = ["audit_log", "change_log", "print_jobs", "handovers", "manifest_items", "manifests", "cash_exchanges", "reference_items", "shipment_events", "payments", "shipment_charges", "shipment_packages", "shipments", "customers", "review_items", "users", "enrolment_codes", "number_blocks", "exchange_rates"]
+    tables = ["audit_log", "change_log", "delivery_confirmations", "day_closings", "print_jobs", "handovers", "manifest_items", "manifests", "cash_exchanges", "reference_items", "shipment_events", "payments", "shipment_charges", "shipment_packages", "shipments", "customers", "review_items", "users", "enrolment_codes", "number_blocks", "exchange_rates"]
     sql = [f"DELETE FROM licenses WHERE device_id IN (SELECT device_id FROM devices WHERE tenant_id = '{TENANT}');",
            f"DELETE FROM mutations WHERE device_id IN (SELECT device_id FROM devices WHERE tenant_id = '{TENANT}');"]
     sql += [f"DELETE FROM {t} WHERE tenant_id = '{TENANT}';" for t in tables]
@@ -163,6 +163,22 @@ def _smoke(Pc, admin):
                    "the other PC sees the print in its history": len(service.history(b.db, "invoice", second["id"])) == 1,
                    "a reprint on the other PC needs a reason": needs_reason,
                    "both PCs hold identical data after printing": a.digest() == b.digest()})
+    # --- delivery confirmation, custody and the day-closing count ---
+    from database.queries import dayclose, operations
+    operations.confirm_delivery(a.db, ids["counter"], second["id"], "Smoke Receiver", rates.business_date(), "smoke test")
+    closing_day = (date.today() - timedelta(days=40)).isoformat()
+    (closing,) = dayclose.close_day(a.db, ids["counter"], closing_day, {"KES": {"counted_minor": 0}})
+    a.sync()
+    b.sync()
+    dayclose.decide(b.db, ids["manager"], closing, True)
+    b.sync()
+    a.sync()
+    trail = operations.custody(b.db, second["id"])
+    steps = {s["what"] for p in trail["packages"].values() for s in p["steps"]}
+    checks.update({"delivery was confirmed and reached the other PC": shipments.get_shipment(b.db, second["id"])["derived_status"] == "DELIVERED",
+                   "the custody timeline shows manifest, handover and delivery": {"ON_MANIFEST", "HANDOVER", "DELIVERY_CONFIRMED"} <= steps,
+                   "the day count was approved by a second person": dayclose.closings(a.db, closing_day)[0]["status"] == "approved",
+                   "both PCs hold identical data after closing the day": a.digest() == b.digest()})
     for name, ok in checks.items():
         print(("PASS  " if ok else "FAIL  ") + name)
     if not all(checks.values()):

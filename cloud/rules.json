@@ -12,7 +12,7 @@
     "EXCEPTION": ["IN_TRANSIT", "DELIVERED", "RETURNED", "CLOSED_LOST"],
     "DELIVERED": [], "CANCELLED": [], "RETURNED": [], "CLOSED_LOST": []
   },
-  "synced_tables": ["branches", "users", "customers", "shipments", "shipment_packages", "shipment_charges", "payments", "shipment_events", "review_items", "exchange_rates", "reference_items", "cash_exchanges", "manifests", "manifest_items", "handovers", "print_jobs"],
+  "synced_tables": ["branches", "users", "customers", "shipments", "shipment_packages", "shipment_charges", "payments", "shipment_events", "review_items", "exchange_rates", "reference_items", "cash_exchanges", "manifests", "manifest_items", "handovers", "print_jobs", "delivery_confirmations", "day_closings"],
   "tenant_wide_tables": ["reference_items", "exchange_rates"],
   "field_classes": {
     "customers": { "A": ["name", "phone", "phone_normalized", "email", "residence", "notes"], "B": [] },
@@ -41,20 +41,26 @@
     "manifest.cancel": ["owner", "manager", "counter", "warehouse"],
     "manifest.reopen": ["owner", "manager"],
     "shipment.lock": ["owner", "manager"],
+    "delivery.confirm": ["owner", "manager", "counter", "warehouse"],
+    "day.close": ["owner", "manager", "counter", "accountant"],
+    "day.approve": ["owner", "manager"],
     "print.record": ["owner", "manager", "counter", "warehouse", "accountant"],
     "user.set_pin": ["owner", "manager", "counter", "warehouse", "accountant"]
   },
   "tabs": {
-    "owner": ["new_shipment", "shipments", "balances", "dispatch", "customers", "reports", "review", "management"],
-    "manager": ["new_shipment", "shipments", "balances", "dispatch", "customers", "reports", "review", "management"],
-    "counter": ["new_shipment", "shipments", "balances", "customers"],
-    "warehouse": ["shipments", "dispatch"],
-    "accountant": ["balances", "reports"]
+    "owner": ["new_shipment", "shipments", "operations", "balances", "dispatch", "day_close", "customers", "reports", "review", "management"],
+    "manager": ["new_shipment", "shipments", "operations", "balances", "dispatch", "day_close", "customers", "reports", "review", "management"],
+    "counter": ["new_shipment", "shipments", "operations", "balances", "day_close", "customers"],
+    "warehouse": ["shipments", "operations", "dispatch"],
+    "accountant": ["balances", "day_close", "reports"]
   },
   "reversal_roles": ["owner", "manager", "accountant"],
   "swap_roles": ["owner", "manager", "accountant"],
   "manual_event_blocked": ["MANIFESTED", "HANDED_TO_CARRIER"],
   "manifest_max_shipments": 40,
+  "reason_required": ["ON_HOLD", "EXCEPTION", "CANCELLED", "RETURNED", "CLOSED_LOST"],
+  "confirm_only": ["DELIVERED"],
+  "aging_days_warning": 5,
   "currencies": ["KES", "USD"],
   "duplicate_payment_minutes": 15,
   "max_mutations_per_push": 50,

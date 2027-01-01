@@ -278,7 +278,7 @@ class ManifestTests(Base):
         man = manifests.create(a.db, WAREHOUSE, carrier, year=YEAR)
         manifests.add_shipment(a.db, WAREHOUSE, man["id"], sid)
         a.sync(); b.sync()
-        shipments.add_event(b.db, WAREHOUSE, sid, "ON_HOLD")                              # B puts it on hold before A seals
+        shipments.add_event(b.db, WAREHOUSE, sid, "ON_HOLD", "waiting for the customer")                              # B puts it on hold before A seals
         b.sync()
         manifests.seal(a.db, WAREHOUSE, man["id"])                                       # A still thinks it is packed
         report = a.sync()

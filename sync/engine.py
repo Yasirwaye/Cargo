@@ -74,6 +74,9 @@ class SyncEngine:
                             conn.execute("INSERT OR IGNORE INTO reconcile_queue (tbl, row_id) VALUES ('shipments', ?)", (sent["data"]["shipment_id"],))
                         if sent["op"].startswith("manifest."):
                             self._queue_manifest_rows(conn, sent)
+                    if by_id[result["mutation_id"]]["op"] == "day.close":      # the server works the expected cash out again: take its figures, and the rows of a refused count back out
+                        for entry in by_id[result["mutation_id"]]["data"].get("entries", []):
+                            conn.execute("INSERT OR IGNORE INTO reconcile_queue (tbl, row_id) VALUES ('day_closings', ?)", (entry["id"],))
                     conn.execute("UPDATE outbox SET state = ?, result = ? WHERE mutation_id = ?",
                                  ("rejected" if status == "rejected" else "done", json.dumps(result), result["mutation_id"]))
                     if status == "rejected":
