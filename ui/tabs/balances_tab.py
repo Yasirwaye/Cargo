@@ -31,7 +31,7 @@ class BalancesTab(QWidget):
     def refresh(self) -> None:
         self.swap_button.setVisible((self.window.user or {}).get("role") in ("owner", "manager", "accountant"))
         report = shipments.outstanding(self.ctx.db)
-        parts = [f"{code}: {money(v['owed_minor'], code)} on {v['count']} shipment(s)" for code, v in sorted(report["by_currency"].items())]
+        parts = [f"{money(v['owed_minor'], code)} on {v['count']} shipment{'' if v['count'] == 1 else 's'}" for code, v in sorted(report["by_currency"].items())]
         self.totals.setText("     ".join(parts) if parts else "Nothing is owed.")
         rows = report["shipments"]
         fill_table(self.table, [[s["ref"], s["customer"] or "", STATUS_NAMES.get(s["status"], s["status"]), s["currency"], money(s["billed"], s["currency"]), money(s["paid"], s["currency"]),

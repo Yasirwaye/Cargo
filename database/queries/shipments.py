@@ -56,14 +56,23 @@ def _clean_charges(charges: list, currency: str) -> list:
     return out
 
 
-def create_shipment(db, actor_id: str, customer_id: str, recipient: dict, packages: list, charges: list, currency: str, *, year: int,
-                    contents_category: str = "", declared_value_minor: int = 0, notes: str = "", packaging_notes: str = "",
-                    carrier: str = "", tracking_no: str = "") -> dict:
-    """Saves a whole shipment (packages and charges included) in ONE transaction, with its changes queued for sending."""
+def check_new(recipient: dict, packages: list, charges: list, currency: str) -> tuple:
+    """Everything about a new shipment that can be checked without touching the database. Raises ValueError with a sentence for the screen.
+    Returns the cleaned (packages, charges)."""
     money.check_currency(currency)
     if not (recipient.get("name") or "").strip() or not (recipient.get("country") or "").strip():
         raise ValueError("The recipient needs a name and a country.")
     packages, charges = _clean_packages(packages), _clean_charges(charges, currency)
+    if sum(c["amount_minor"] for c in charges) < 0:
+        raise ValueError("The discount is bigger than the price. The total cannot be below zero.")
+    return packages, charges
+
+
+def create_shipment(db, actor_id: str, customer_id: str, recipient: dict, packages: list, charges: list, currency: str, *, year: int,
+                    contents_category: str = "", declared_value_minor: int = 0, notes: str = "", packaging_notes: str = "",
+                    carrier: str = "", tracking_no: str = "") -> dict:
+    """Saves a whole shipment (packages and charges included) in ONE transaction, with its changes queued for sending."""
+    packages, charges = check_new(recipient, packages, charges, currency)
     sid, stamp = str(uuid.uuid4()), outbox.now_iso()
     with db.get_db(write=True) as conn:
         require(conn, actor_id, "shipment.create")

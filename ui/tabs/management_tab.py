@@ -239,8 +239,23 @@ class ManagementTab(QWidget):
         self.window.refresh_refused()
         self.refresh()
 
+    def confirm_rate_jump(self, old: str, new: str) -> bool:
+        from PySide6.QtWidgets import QMessageBox
+        ask = QMessageBox.question(self, "Exchange rate", f"The rate was {old} and you typed {new}. That is a big change. Is it right?")
+        return ask == QMessageBox.StandardButton.Yes
+
     def save_rate(self) -> bool:
         try:
+            current = rates.current(self.ctx.db)
+            typed = self.rate_edit.text().strip()
+            if current and typed:
+                from decimal import Decimal, InvalidOperation
+                try:
+                    old, new = Decimal(current["rate"]), Decimal(typed.replace(",", ""))
+                    if old > 0 and abs(new - old) / old > Decimal("0.2") and not self.confirm_rate_jump(current["rate"], typed):
+                        return False
+                except InvalidOperation:
+                    pass                                                       # set_rate below gives the proper message
             rates.set_rate(self.ctx.db, self.window.user["id"], self.rate_edit.text())
         except (ValueError, NotAllowed) as error:
             self.rate_message.setText(str(error))

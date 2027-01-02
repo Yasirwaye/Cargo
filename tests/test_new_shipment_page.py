@@ -31,6 +31,7 @@ class PageTests(unittest.TestCase):
         with self.ctx.db.get_db(write=True) as conn:
             conn.execute("INSERT INTO users (id, tenant_id, branch_id, name, role, pin_hash, created_at) VALUES ('u1','T','B','Counter','counter','x','x')")
             numbers.add_block(conn, "shipment", self.ctx.year(), 1, 50)
+            numbers.add_block(conn, "receipt", self.ctx.year(), 1, 50)
         apply_theme(app, "light")
         self.window = MainWindow(self.ctx)
         self.window.set_user({"id": "u1", "name": "Counter", "role": "counter"})
@@ -161,6 +162,49 @@ class PageTests(unittest.TestCase):
         self.assertIn("Print the A4", seen["text"])
         printed.assert_called_once_with(page.last_saved["id"])
         self.assertEqual(page.sender.name.text(), "", "a new shipment starts only after Print or Close")
+
+    def fill(self, **over):
+        page = self.page
+        page.sender.name.setText("Ali Mohamed")
+        page.sender.phone.setText("0700 111 222")
+        page.recipient.name.setText(over.get("recipient", "Amina"))
+        page.recipient.country.setCurrentText("Somalia")
+        page.editors[0].weight.setValue(over.get("weight", 2))
+        page.editors[0].box.size_picked.emit(30, 20, 15)
+        page.charges["freight"].setText(over.get("freight", "1000"))
+
+    def test_a_refused_save_creates_nothing(self):
+        """A failed attempt must not leave a customer (or a shipment) behind: retrying used to pile up copies."""
+        page = self.page
+        for bad in ({"recipient": ""}, {"weight": 0}):
+            self.fill(**bad)
+            with mock.patch("ui.tabs.new_shipment_tab.show_saved"):
+                self.assertFalse(page.save())
+        self.assertEqual(customers.search(self.ctx.db, "Ali"), [])
+        page.clear()
+        self.fill()
+        page.charges["discount"].setText("5000")
+        with mock.patch("ui.tabs.new_shipment_tab.show_saved"):
+            self.assertFalse(page.save())
+        self.assertIn("discount", page.message.text().lower())
+        self.assertEqual((customers.search(self.ctx.db, "Ali"), shipments.list_shipments(self.ctx.db)), ([], []))
+
+    def test_a_payment_problem_is_found_before_anything_is_saved_and_never_doubles_the_shipment(self):
+        page = self.page
+        self.fill()
+        page.pay_now.setChecked(True)
+        page.pay_currency.setCurrentText("USD")
+        page.pay_amount.setText("5")                                    # another currency and no rate
+        with mock.patch("ui.tabs.new_shipment_tab.show_saved"):
+            self.assertFalse(page.save())
+        self.assertIn("rate", page.message.text())
+        self.assertEqual(shipments.list_shipments(self.ctx.db), [], "nothing was created")
+        page.pay_rate.setText("130")
+        with mock.patch("ui.tabs.new_shipment_tab.show_saved") as shown:
+            self.assertTrue(page.save(), page.message.text())
+        self.assertEqual(len(shipments.list_shipments(self.ctx.db)), 1)
+        self.assertEqual(len(customers.search(self.ctx.db, "Ali")), 1)
+        self.assertNotIn("NOT recorded", shown.call_args[0][2])
 
     def test_it_looks_right(self):
         self.page.sender.street.setText("12 Moi Avenue")

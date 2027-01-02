@@ -21,7 +21,7 @@ def when(iso: str) -> str:
         return iso
 
 
-def remember_split(split, ctx, name: str, default=(11, 9)) -> None:
+def remember_split(split, ctx, name: str, default=(10, 10)) -> None:
     """A movable dividing line: it starts where the design puts it, follows the mouse, and stays where you left it (per computer)."""
     import json
     split.setHandleWidth(9)
@@ -70,6 +70,7 @@ def make_table(headers: list, widths: list = None) -> QTableWidget:
         header = table.horizontalHeader()
         header.setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         header.setStretchLastSection(False)
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)          # references and names are never cut short
         table.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
     return table
 

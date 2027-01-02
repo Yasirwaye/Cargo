@@ -1,7 +1,7 @@
 """Reference numbers that work offline: each PC is given a range by the server and uses it without asking again."""
 
 
-class NoNumbersLeft(Exception):
+class NoNumbersLeft(ValueError):                 # a ValueError, so every screen shows its sentence instead of crashing
     pass
 
 

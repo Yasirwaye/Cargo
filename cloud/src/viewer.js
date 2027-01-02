@@ -122,7 +122,7 @@ export async function viewer(env, request, url) {
     const status = (url.searchParams.get("status") || "").replace(/[^A-Z_]/g, "");
     const { results } = await env.DB.prepare(`SELECT s.id, s.ref, s.derived_status, s.currency, s.carrier, s.tracking_no, s.created_at, c.name AS customer
       FROM shipments s LEFT JOIN customers c ON c.id = s.customer_id WHERE s.tenant_id = ?1 AND s.branch_id = ?2 AND s.voided_at IS NULL AND (?4 = '' OR s.derived_status = ?4)
-      AND (s.ref LIKE ?3 OR c.name LIKE ?3 OR c.phone LIKE ?3 OR s.tracking_no LIKE ?3) ORDER BY s.created_at DESC LIMIT 40`).bind(...scope, q, status).all();
+      AND (s.ref LIKE ?3 OR c.name LIKE ?3 OR c.phone LIKE ?3 OR s.tracking_no LIKE ?3 OR s.recipient_snapshot LIKE ?3) ORDER BY s.created_at DESC LIMIT 40`).bind(...scope, q, status).all();
     return reply({ shipments: results });
   }
   if (url.pathname === "/api/v1/view/attachment") {                             // one picture, only when asked for (it is the biggest thing the phone downloads)

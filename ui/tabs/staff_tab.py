@@ -1,4 +1,4 @@
-from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLineEdit, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QComboBox, QHBoxLayout, QHeaderView, QLineEdit, QPushButton, QVBoxLayout, QWidget
 
 from database.queries import staff
 from database.queries.permissions import NotAllowed
@@ -11,9 +11,15 @@ from PySide6.QtCore import Qt
 
 
 def pill(text: str, kind: str):
-    widget = label(f" {text} ", kind)
-    widget.setAlignment(Qt.AlignmentFlag.AlignCenter)
-    return widget
+    """A small coloured tag that keeps its own size inside a table cell (not stretched to fill it)."""
+    tag = label(f" {text} ", kind)
+    tag.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    holder = QWidget()
+    inner = QHBoxLayout(holder)
+    inner.setContentsMargins(4, 0, 4, 0)
+    inner.addWidget(tag)
+    inner.addStretch(1)
+    return holder
 
 
 class StaffTab(QWidget):
@@ -47,6 +53,10 @@ class StaffTab(QWidget):
         self.table = make_table(["Name", "Email", "Role", "Status", "Password", "Actions"], [170, 220, 140, 120, 90, 250])
         self.table.setMinimumHeight(260)
         self.table.setAlternatingRowColors(True)
+        header = self.table.horizontalHeader()                         # names and emails share the spare room; the small columns keep what they need
+        for column, mode in enumerate((QHeaderView.ResizeMode.Stretch, QHeaderView.ResizeMode.Stretch, QHeaderView.ResizeMode.ResizeToContents, QHeaderView.ResizeMode.ResizeToContents,
+                                       QHeaderView.ResizeMode.ResizeToContents, QHeaderView.ResizeMode.ResizeToContents)):
+            header.setSectionResizeMode(column, mode)
         inner.addWidget(self.table)
         layout.addWidget(listing, 1)
 

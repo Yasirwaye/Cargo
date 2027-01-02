@@ -8,6 +8,8 @@ def label(text: str, kind: str = "") -> QLabel:
     widget = QLabel(text)
     if kind:
         widget.setObjectName(kind)
+    if kind in ("caption", "hint") and len(text) > 60:          # a long sentence wraps instead of running off the edge of a dialog
+        widget.setWordWrap(True)
     return widget
 
 

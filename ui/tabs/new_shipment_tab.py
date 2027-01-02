@@ -473,25 +473,39 @@ class NewShipmentTab(QWidget):
             self.message.setText("This computer is read only until the payment is made.")
             return False
         try:
+            if not self.customer_id and not self.sender.values()["name"]:
+                raise ValueError("Ship from: type the name of the customer who is sending this (full name or company name), or search for an existing customer.")
+            recipient = self.recipient.values()
+            specs, charge_specs = self.package_specs(), self.charge_specs()
+            shipments.check_new(recipient, specs, charge_specs, self.currency.currentText())        # nothing is created until everything is known to be valid
+            pay_minor = 0
+            if self.pay_amount.text().strip():
+                pay_minor = money.to_minor(self.pay_amount.text())
+                if pay_minor <= 0:
+                    raise ValueError("The amount received must be above zero.")
+                if self.pay_currency.currentText() != self.currency.currentText() and not self.pay_rate.text().strip():
+                    raise ValueError("The customer is paying in a different currency. Enter today's USD to KES rate (under Payment).")
             customer_id = self.customer_id
             if not customer_id:
                 s = self.sender.values()
                 if not s["name"]:
                     raise ValueError("Ship from: type the name of the customer who is sending this (full name or company name), or search for an existing customer.")
                 customer_id = customers.create_customer(self.ctx.db, user["id"], s["name"], s["phone"], s["email"], self.sender.one_line(), f"Company: {s['company']}" if s["company"] else "")
-            recipient = self.recipient.values()
-            made = shipments.create_shipment(self.ctx.db, user["id"], customer_id, recipient, self.package_specs(), self.charge_specs(), self.currency.currentText(), year=self.ctx.year(),
+            made = shipments.create_shipment(self.ctx.db, user["id"], customer_id, recipient, specs, charge_specs, self.currency.currentText(), year=self.ctx.year(),
                                              contents_category=self.contents_category(), notes=("Payment on delivery. " if self.pay_later.isChecked() else "") + self.notes.toPlainText(), carrier=self.carrier.currentText().strip(),
                                              tracking_no=self.tracking.text().strip())
-            receipt = ""
-            if self.pay_amount.text().strip():
-                pay_currency = self.pay_currency.currentText()
-                other = pay_currency != self.currency.currentText()
-                result = payments.record_payment(self.ctx.db, user["id"], made["id"], money.to_minor(self.pay_amount.text()), pay_currency, self.pay_method.currentData(), self.pay_ref.text(),
-                                                 year=self.ctx.year(), usd_in_kes=self.pay_rate.text().strip() if other else None)
-                receipt = f"\nReceipt {result['receipt_no']}"
-                if other:
-                    self.ctx.db.set_setting("last_usd_in_kes", self.pay_rate.text().strip())
+            receipt, payment_problem = "", ""
+            if pay_minor:
+                try:
+                    pay_currency = self.pay_currency.currentText()
+                    other = pay_currency != self.currency.currentText()
+                    result = payments.record_payment(self.ctx.db, user["id"], made["id"], pay_minor, pay_currency, self.pay_method.currentData(), self.pay_ref.text(),
+                                                     year=self.ctx.year(), usd_in_kes=self.pay_rate.text().strip() if other else None)
+                    receipt = f"\nReceipt {result['receipt_no']}"
+                    if other:
+                        self.ctx.db.set_setting("last_usd_in_kes", self.pay_rate.text().strip())
+                except (ValueError, NotAllowed) as error:               # the shipment exists now: never make it twice
+                    payment_problem = f"\n\nThe payment was NOT recorded: {error}\nOpen the shipment under Shipments and press Add payment."
         except (ValueError, NotAllowed) as error:
             self.message.setText(str(error))
             return False
@@ -499,7 +513,7 @@ class NewShipmentTab(QWidget):
         self.last_saved = made
         self.window.data_changed()
         # the form stays filled until the person presses Print or Close; only then does it start a new shipment
-        show_saved(self, "Shipment saved", f"Reference {made['ref']}{receipt}\n\nIt is saved on this computer and will reach the others within a minute.\nPrint the A4 page (consignment note) now?",
+        show_saved(self, "Shipment saved", f"Reference {made['ref']}{receipt}{payment_problem}\n\nIt is saved on this computer and will reach the others within a minute.\nPrint the A4 page (consignment note) now?",
                    lambda: self.print_a4(made["id"]))
         self.clear()
         self.saved.emit(made["id"])

@@ -1,5 +1,6 @@
 from datetime import date
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QWidget
 
 from ui.tabs.common import clear_layout
@@ -33,7 +34,7 @@ class SubscriptionTab(QWidget):
         state = self.ctx.licence.current()
         details = self.ctx.licence.details()
         ok = state.name == "ACTIVE"
-        self.box.addWidget(label(" Active " if ok else f" {state.label or state.name.title()} ", "pillGreen" if ok else ("pillAmber" if state.name in ("DUE_SOON", "GRACE") else "pillRed")))
+        self.box.addWidget(label(" Active " if ok else f" {state.label or state.name.title()} ", "pillGreen" if ok else ("pillAmber" if state.name in ("DUE_SOON", "GRACE") else "pillRed")), 0, Qt.AlignmentFlag.AlignLeft)
         self.box.addWidget(label(state.message, "caption"))
         if details:
             until = date.fromisoformat(details["paid_until"])
@@ -48,6 +49,6 @@ class SubscriptionTab(QWidget):
             self.box.addWidget(label("This computer has no licence yet. Connect it to the internet once.", "caption"))
         phone = self.ctx.db.get_setting("support_phone")
         self.box.addWidget(label(f"To pay or ask a question, call or WhatsApp {phone}." if phone else "To pay or ask a question, contact your Labuuh Cargo support person.", "caption"))
-        self.box.addWidget(button("Check the server now", self.window.sync_now, "secondary"))
+        self.box.addWidget(button("Check the server now", self.window.sync_now, "secondary"), 0, Qt.AlignmentFlag.AlignLeft)
         if self.window.user and self.window.user.get("role") in ("owner", "manager") and self.window.management:
             self.box.addWidget(button("Check for updates", lambda: self.window.management.check_updates(), "quiet"))

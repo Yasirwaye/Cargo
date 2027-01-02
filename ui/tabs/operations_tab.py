@@ -35,7 +35,7 @@ class OperationsTab(QWidget):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QScrollArea.Shape.NoFrame)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)          # if the detail is wider than its half, it scrolls: nothing is out of reach
         self.detail = QWidget()
         self.detail_layout = QVBoxLayout(self.detail)
         scroll.setWidget(self.detail)
@@ -43,7 +43,8 @@ class OperationsTab(QWidget):
         split.setChildrenCollapsible(False)
         for side in (self.table, scroll):                      # neither side asks for room: the page is shared 3 to 2, whatever the tables contain
             side.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
-        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        for column in (0, 2, 3, 4):
+            self.table.horizontalHeader().setSectionResizeMode(column, QHeaderView.ResizeMode.ResizeToContents)
         split.setStretchFactor(0, 3)
         split.setStretchFactor(1, 2)
         self.detail_pane = scroll

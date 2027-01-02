@@ -108,6 +108,7 @@ class Cloud:
             self.log.close()
         kill_strays()
         wait_for_port_to_be_free()
+        shutil.rmtree(getattr(self, "state", ""), ignore_errors=True)          # each run used about 12 MB and nothing removed it: hundreds of runs filled a disk
 
     def execute(self, sql: str) -> None:
         file = self.state / f"run-{time.time_ns()}.sql"

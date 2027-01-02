@@ -36,7 +36,7 @@ class ShipmentsTab(QWidget):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QScrollArea.Shape.NoFrame)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)          # if the detail is wider than its half, it scrolls: nothing is out of reach
         self.detail = QWidget()
         self.detail_layout = QVBoxLayout(self.detail)
         self.detail_layout.setContentsMargins(6, 0, 0, 0)
@@ -45,7 +45,8 @@ class ShipmentsTab(QWidget):
         split.setChildrenCollapsible(False)
         for side in (self.list, scroll):                      # neither side asks for room: the page is shared 3 to 2, whatever the tables contain
             side.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
-        self.list.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        for column in (0, 3, 4, 5):
+            self.list.horizontalHeader().setSectionResizeMode(column, QHeaderView.ResizeMode.ResizeToContents)
         split.setStretchFactor(0, 3)
         split.setStretchFactor(1, 2)
         self.detail_pane = scroll

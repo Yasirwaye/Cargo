@@ -36,7 +36,9 @@ class DispatchTab(QWidget):
         split.setChildrenCollapsible(False)
         for side in (self.list, self.detail):                      # neither side asks for room: the page is shared 3 to 2, whatever the tables contain
             side.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
-        self.list.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        for column in range(6):
+            self.list.horizontalHeader().setSectionResizeMode(column, QHeaderView.ResizeMode.ResizeToContents)
+        self.list.horizontalHeader().setStretchLastSection(True)
         split.setStretchFactor(0, 3)
         split.setStretchFactor(1, 2)
         self.detail_pane = self.detail

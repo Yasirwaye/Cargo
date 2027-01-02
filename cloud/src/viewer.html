@@ -71,7 +71,7 @@ async function today(){const j=await call("overview"),main=$("main");
  cards.push(h("div",{class:"card"},h("h3",{},"Still owed (each currency on its own)"),...(j.owed_by_currency.length?j.owed_by_currency.map(o=>line(`${o.currency} on ${o.shipments} shipment(s)`,money(o.owed_minor,o.currency))):["Nothing is owed."])));
  cards.push(h("div",{class:"card"},h("h3",{},"Shipments by status"),...j.status_counts.map(s=>h("div",{class:"row"},h("button",{class:"link",onclick:()=>{tab="status";status=s.status;render()}},STATUS[s.status]||s.status),h("span",{},s.n)))));
  main.replaceChildren(...cards)}
-async function find(){const box=h("input",{placeholder:"Reference, customer, phone or tracking number",type:"search"}),list=h("div"),go=async()=>{const j=await call("shipments?q="+encodeURIComponent(box.value));list.replaceChildren(...(j.shipments.length?j.shipments.map(shipmentButton):[h("div",{class:"small"},"Nothing found.")]))};
+async function find(){const box=h("input",{placeholder:"Search: reference, name, phone, tracking",type:"search"}),list=h("div"),go=async()=>{const j=await call("shipments?q="+encodeURIComponent(box.value));list.replaceChildren(...(j.shipments.length?j.shipments.map(shipmentButton):[h("div",{class:"small"},"Nothing found.")]))};
  let timer;box.oninput=()=>{clearTimeout(timer);timer=setTimeout(go,350)};$("main").replaceChildren(box,list);await go()}
 let status="";
 async function byStatus(){const j=await call("overview"),list=h("div");

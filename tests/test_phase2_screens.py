@@ -266,8 +266,8 @@ class Phase2Screens(unittest.TestCase):
         balances = window.pages["balances"]
         window.tabs.setCurrentWidget(balances)
         balances.refresh()
-        self.assertIn("KES: KES 1,500.00 on 1 shipment", balances.totals.text())
-        self.assertIn("USD: USD 100.00 on 1 shipment", balances.totals.text())
+        self.assertIn("KES 1,500.00 on 1 shipment", balances.totals.text())
+        self.assertIn("USD 100.00 on 1 shipment", balances.totals.text())
         self.assertEqual(balances.table.rowCount(), 2)
         self.shot(window, "balances")
         balances.table.selectRow(0)
