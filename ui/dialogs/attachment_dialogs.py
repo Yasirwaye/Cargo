@@ -22,7 +22,7 @@ def choose_file(parent) -> str:
 
 class AddAttachmentDialog(_Dialog):
     def __init__(self, ctx, user, shipment: dict, kind: str = "document", parent=None):
-        super().__init__(f"Attach a file to {shipment['ref'][-14:]}", parent, width=480)
+        super().__init__(f"Attach a file to {shipment['ref']}", parent, width=480)
         self.ctx, self.user, self.shipment = ctx, user, shipment
         self.path = ""                                        # a test can set this to skip the file chooser
         self.shown = label("No file chosen", "caption")

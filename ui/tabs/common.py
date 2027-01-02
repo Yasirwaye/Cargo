@@ -80,11 +80,12 @@ def fit_height(table: QTableWidget, rows: int) -> None:
     table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
     table.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
     table.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-    height = table.horizontalHeader().height() + 2 + 34 * max(1, rows)
+    table.setWordWrap(False)
+    height = table.horizontalHeader().height() + 6 + 44 * max(1, rows)                 # roomy rows: text is never squeezed against the lines
     table.setMinimumHeight(height)
     table.setMaximumHeight(height)
     for r in range(table.rowCount()):
-        table.setRowHeight(r, 34)
+        table.setRowHeight(r, 44)
 
 
 def fill_table(table: QTableWidget, rows: list, right_aligned: tuple = (), ids: list = None) -> None:

@@ -160,9 +160,11 @@ class PackageDialog(_Dialog):
             edit.setPlaceholderText(hint)
             if key and p:
                 edit.setText(f"{p[key] / 10:g}")
+            self.layout_.addWidget(label(hint, "caption"))                        # a caption stays visible after the box is filled in
             self.layout_.addWidget(edit)
         self.inside = QLineEdit(p.get("description", ""))
         self.inside.setPlaceholderText("What is inside")
+        self.layout_.addWidget(label("What is inside", "caption"))
         self.layout_.addWidget(self.inside)
         self.finish("Save package")
 

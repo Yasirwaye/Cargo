@@ -64,7 +64,7 @@ class DispatchTab(QWidget):
             self.list.selectRow(found)
             self.list.blockSignals(False)
         stuck = manifests.packed_but_not_ready(self.ctx.db)
-        self.waiting.setText("Packed, but cannot go on a manifest yet: " + ", ".join(f"{s['ref'][-10:]} (needs {s['missing']})" for s in stuck[:8]) if stuck else "")
+        self.waiting.setText("Packed, but cannot go on a manifest yet: " + ", ".join(f"{s['ref']} (needs {s['missing']})" for s in stuck[:8]) if stuck else "")
         self.waiting.setVisible(bool(stuck))
         self.show_manifest(keep if found is not None else None)
 

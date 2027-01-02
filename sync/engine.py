@@ -219,7 +219,7 @@ class SyncEngine:
         used = [c for c in columns if c in row]
         updates = ", ".join(f"{c} = excluded.{c}" for c in used if c != "id")
         conn.execute(f"INSERT INTO {table} ({', '.join(used)}) VALUES ({', '.join('?' * len(used))}) ON CONFLICT (id) DO UPDATE SET {updates}",
-                     [row[c] for c in used])
+                     [json.dumps(row[c]) if isinstance(row[c], (dict, list)) else row[c] for c in used])      # a structured value is stored as its JSON text: one odd row must never stop syncing
 
     # ---- one cycle --------------------------------------------------------------------------------------------
     def sync(self, year: int, **options) -> SyncReport:

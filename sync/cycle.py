@@ -4,7 +4,7 @@ import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from sync import outbox
+from sync import outbox, problems
 from sync.http import ClockWrong, Locked, Offline, Refused
 
 logger = logging.getLogger("labuuh.cycle")
@@ -26,6 +26,7 @@ class CycleResult:
 
 def run_cycle(ctx) -> CycleResult:
     result = CycleResult()
+    problems.tidy(ctx.db)
     ctx.licence.refresh()
     state = ctx.licence.current()
     if ctx.licence.last_problem == "clock":

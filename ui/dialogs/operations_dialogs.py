@@ -13,10 +13,10 @@ class PackDialog(_Dialog):
     """Weigh and pack: the warehouse types the REAL weight and size of every package, then the shipment becomes Packed."""
 
     def __init__(self, ctx, user, shipment: dict, parent=None):
-        super().__init__(f"Weigh and pack {shipment['ref'][-14:]}", parent, width=640)
+        super().__init__(f"Weigh and pack {shipment['ref']}", parent, width=640)
         self.ctx, self.user, self.shipment = ctx, user, shipment
         self.layout_.addWidget(label("Put each package on the scale and measure it. What you enter replaces what was written at the counter.", "caption"))
-        self.table = make_table(["Package", "Weight kg", "Length cm", "Width cm", "Height cm", "Packaging"], [90, 90, 90, 90, 90, 140])
+        self.table = make_table(["Package", "Weight", "Length", "Width", "Height", "Packaging"], [90, 90, 90, 90, 90, 140])
         packages = [p for p in shipment["packages"] if not p["voided_at"]]
         self.packages = packages
         self.table.setRowCount(len(packages))
@@ -26,14 +26,18 @@ class PackDialog(_Dialog):
             for c, (key, scale) in enumerate((("weight_g", 1000), ("length_mm", 10), ("width_mm", 10), ("height_mm", 10)), start=1):
                 box = QDoubleSpinBox()
                 box.setDecimals(2 if key == "weight_g" else 1)
+                box.setSuffix(" kg" if key == "weight_g" else " cm")
+                box.setButtonSymbols(QDoubleSpinBox.ButtonSymbols.NoButtons)          # plain boxes with the unit inside, the same as the New Shipment page
                 box.setRange(0, 5000)
                 box.setValue(p[key] / scale)
+                box.selectAll()
                 self.table.setCellWidget(r, c, box)
             combo = QComboBox()
             combo.addItems([""] + self.types)
             combo.setCurrentText(p["packaging_type"])
             self.table.setCellWidget(r, 5, combo)
-        self.table.setMinimumHeight(60 + 36 * len(packages))
+            self.table.setRowHeight(r, 56)                                           # room for the boxes: they no longer overlap the row above
+        self.table.setMinimumHeight(60 + 60 * len(packages))
         self.notes = QPlainTextEdit(shipment["packaging_notes"])
         self.notes.setPlaceholderText("Packaging notes (for example: wrapped in bubble wrap)")
         self.notes.setMaximumHeight(60)
@@ -59,7 +63,7 @@ class StepDialog(_Dialog):
     """A status step that needs a reason (hold, problem, cancel, returned, lost) or a tracking update."""
 
     def __init__(self, ctx, user, shipment: dict, choices: list, title: str = "Record a step", parent=None):
-        super().__init__(f"{title}: {shipment['ref'][-14:]}", parent)
+        super().__init__(f"{title}: {shipment['ref']}", parent)
         self.ctx, self.user, self.shipment = ctx, user, shipment
         self.status = QComboBox()
         for s in choices:
@@ -81,7 +85,7 @@ class StepDialog(_Dialog):
 
 class DeliveryDialog(_Dialog):
     def __init__(self, ctx, user, shipment: dict, parent=None):
-        super().__init__(f"Confirm delivery: {shipment['ref'][-14:]}", parent)
+        super().__init__(f"Confirm delivery: {shipment['ref']}", parent)
         self.ctx, self.user, self.shipment = ctx, user, shipment
         self.receiver = QLineEdit()
         self.receiver.setPlaceholderText("Who received it? (name)")

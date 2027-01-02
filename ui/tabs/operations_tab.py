@@ -79,6 +79,48 @@ class OperationsTab(QWidget):
         self.show_detail(keep if found is not None else None)
 
     # ---- the detail ------------------------------------------------------------------------------------------
+    NEXT = {"CREATED": "Next: receive the parcel when it arrives, then weigh and pack it.",
+            "RECEIVED": "Next: weigh and pack it (press Weigh and pack).",
+            "PACKED": "Next: type in the carrier and the tracking number, then put the parcel on a manifest and hand the manifest to the carrier (Warehouse > Dispatch).",
+            "MANIFESTED": "Next: when the courier collects the manifest, open Warehouse > Dispatch and press Hand over. The parcel then shows With the carrier.",
+            "HANDED_TO_CARRIER": "Next: press Tracking update: in transit when the carrier reports it moving, then Confirm delivery when the receiver has it.",
+            "IN_TRANSIT": "Next: press Confirm delivery when the receiver has the parcel: write who received it and the date (and add a photo under Shipments).",
+            "EXCEPTION": "A problem was reported. When it is sorted out, record In transit or Confirm delivery.",
+            "ON_HOLD": "On hold. Release it when it can continue.",
+            "DELIVERED": "Done. If money is still owed, open Shipments and press Add payment."}
+
+    def next_step_box(self, shipment: dict, status: str):
+        from PySide6.QtWidgets import QFrame, QHBoxLayout
+        frame = QFrame()
+        frame.setObjectName("panel")
+        layout = QVBoxLayout(frame)
+        layout.setContentsMargins(16, 10, 16, 12)
+        layout.setSpacing(8)
+        message = self.NEXT.get(status, "")
+        if status == "PACKED" and shipment["carrier"] and shipment["tracking_no"]:
+            message = "Next: put the parcel on a manifest for " + shipment["carrier"] + " and hand the manifest to the carrier (Warehouse > Dispatch)."
+        text = label(message, "itemName")
+        text.setWordWrap(True)
+        layout.addWidget(text)
+        buttons = []
+        if status == "PACKED":
+            if not shipment["carrier"] or not shipment["tracking_no"]:
+                buttons.append(button("Type in carrier and tracking...", self.set_carrier, "secondary"))
+            buttons.append(button("Go to Dispatch", lambda: self.window.go("dispatch"), "primary" if shipment["carrier"] and shipment["tracking_no"] else "quiet"))
+        elif status == "MANIFESTED":
+            buttons.append(button("Go to Dispatch", lambda: self.window.go("dispatch"), "primary"))
+        elif status == "DELIVERED":
+            buttons.append(button("Open in Shipments", lambda: self.window.open_shipment(shipment["id"]), "secondary"))
+        if buttons:
+            layout.addLayout(row(*buttons, 1))
+        return frame
+
+    def set_carrier(self) -> None:
+        from ui.dialogs.shipment_dialogs import CarrierDialog
+        if CarrierDialog(self.ctx, self.window.user, self.shown, self).exec():
+            self.window.data_changed()
+            self.show_detail(self.current)
+
     def show_detail(self, shipment_id) -> None:
         self.current = shipment_id
         clear_layout(self.detail_layout)
@@ -94,6 +136,7 @@ class OperationsTab(QWidget):
         box.addWidget(label(f"To: {r.get('name', '')}  {r.get('phone', '')}, {r.get('city', '')} {r.get('country', '')}\nCarrier: {s['carrier'] or 'not booked yet'}   Tracking: {s['tracking_no'] or '-'}   "
                             f"Packages: {len([p for p in s['packages'] if not p['voided_at']])}", "itemName"))
         self.detail_layout.addWidget(frame)
+        self.detail_layout.addWidget(self.next_step_box(s, status))
         actions = []
         if status == "CREATED":
             actions.append(button("Receive at the branch", self.receive, "primary"))

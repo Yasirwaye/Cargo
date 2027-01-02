@@ -125,7 +125,7 @@ class ShipmentsTab(QWidget):
 
         frame, box = panel("Packages")
         table = make_table(["Package", "Weight", "Billed weight", "Size (cm)", "Inside"])
-        fill_table(table, [[p["package_ref"][-24:], f"{p['weight_g'] / 1000:g} kg", f"{p['chargeable_weight_g'] / 1000:g} kg", f"{p['length_mm'] / 10:g} x {p['width_mm'] / 10:g} x {p['height_mm'] / 10:g}",
+        fill_table(table, [[p["package_ref"].split("-")[-1], f"{p['weight_g'] / 1000:g} kg", f"{p['chargeable_weight_g'] / 1000:g} kg", f"{p['length_mm'] / 10:g} x {p['width_mm'] / 10:g} x {p['height_mm'] / 10:g}",
                             p["description"] + (" (fragile)" if p["fragile"] else "")] for p in s["packages"]])
         fit_height(table, len(s["packages"]))
         self.package_table = table

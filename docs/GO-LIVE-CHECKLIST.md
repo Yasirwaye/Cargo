@@ -12,7 +12,7 @@ Go-live is not announced until every box in sections A to D is ticked and you ha
 - [ ] Support phone number set on the server (`SUPPORT_PHONE`)
 
 ## B. Company data (you and the manager)
-- [ ] Company, branch NBO, staff and roles created; everyone chose a PIN
+- [ ] Company, branch NBO, staff and roles created; everyone signed in with their email and chose a password
 - [ ] Lists entered (carriers, categories, payment methods); company details and footer entered; first exchange rate typed
 - [ ] Printers installed; test pages checked (frame on all sides, codes scan); label roll size right; one real label printed and stuck on a parcel
 - [ ] Owner's phone viewer works on the owner's phone
